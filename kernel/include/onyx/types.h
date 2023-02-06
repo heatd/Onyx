@@ -15,6 +15,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef __ASSEMBLY__
+
 // Traditional sN and uN typedefs
 
 typedef int8_t __s8;
@@ -58,6 +60,8 @@ typedef __bitwise __u16 __be16;
 typedef __bitwise __u16 __be16;
 typedef __bitwise __u32 __be32;
 typedef __bitwise __u64 __be64;
+
+#endif
 
 #endif
 
