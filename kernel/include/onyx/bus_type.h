@@ -63,6 +63,15 @@ public:
                 return;
         }
     }
+
+    template <typename Callable>
+    void for_every_driver(Callable cb)
+    {
+        struct driver *driver;
+
+        list_for_each_entry (driver, &driver_list_, bus_type_node)
+            cb(driver);
+    }
 };
 
 #endif

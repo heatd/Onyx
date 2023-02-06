@@ -18,6 +18,7 @@
 #define DEV_RESOURCE_FLAG_MEM          (1 << 1)
 #define DEV_RESOURCE_FLAG_IRQ          (1 << 2)
 #define DEV_RESOURCE_FLAG_PREFETCHABLE (1 << 3)
+#define DEV_RESOURCE_FLAG_MEM64        (1 << 4)
 
 /**
  * @brief Represents a generic device resource.
