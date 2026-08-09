@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016 - 2025 Pedro Falcato
+ * Copyright (c) 2016 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -31,6 +31,7 @@
 #include <onyx/pid.h>
 #include <onyx/proc_event.h>
 #include <onyx/process.h>
+#include <onyx/ptrace.h>
 #include <onyx/random.h>
 #include <onyx/seqlock.h>
 #include <onyx/syscall.h>
@@ -84,6 +85,8 @@ static void exit_mmap(void)
     vm_set_aspace(&kernel_address_space);
     mmput(mm);
 }
+
+void exit_ptrace(void);
 
 static struct process *reaper_process(struct process *task) REQUIRES(tasklist_lock)
 {
@@ -145,8 +148,11 @@ static void exit_reparent_children(struct process *task, struct list_head *reap)
     /* Check if we should autoreap ourselves. This may happen for various reasons:
      * 1) We're a thread while not being a thread group leader (the parent will never wait for us)
      * 2) SIGCHLD has SA_NOCLDWAIT set
+     *
+     * All of this only applies if the task is not being ptraced. A ptraced task will be manually
+     * reaped by its tracer.
      */
-    if (!thread_group_leader(task))
+    if (!thread_group_leader(task) && !task_ptraced(task))
         autoreap = true;
 
     notify = false;
@@ -188,10 +194,8 @@ static void exit_reparent_children(struct process *task, struct list_head *reap)
         }
     }
 
-    /* If we're not the thread group leader, silently autoreap ourselves only */
-    if (!thread_group_leader(task))
+    if (autoreap)
     {
-        CHECK(autoreap);
         list_remove(&task->sibbling_node);
         list_add(&task->sibbling_node, reap);
     }
@@ -281,6 +285,7 @@ __attribute__((noreturn)) void do_exit(unsigned int exit_code)
     }
 
     write_lock(&tasklist_lock);
+    exit_ptrace();
     task_make_zombie(current);
     exit_reparent_children(current, &reap);
 
@@ -402,7 +407,7 @@ static void wait_info_init(struct wait_info *winfo, pid_t pid, unsigned int opti
      * pid = 0: matches processes with pgid = process' pgid.
      * pid > 0: matches processes with pid = pid.
      */
-    *winfo = (struct wait_info){};
+    *winfo = (struct wait_info) {};
     winfo->status = -ECHILD;
     winfo->pid = pid;
     if (pid == -1)
@@ -609,9 +614,11 @@ static void process_accumulate_rusage(struct process *child, const struct rusage
     write_sequnlock(&sig->stats_lock);
 }
 
-static bool process_wait_exit(struct process *child, struct wait_info *winfo)
+static bool process_wait_exit(struct process *child, struct wait_info *winfo, bool ptraced)
     REQUIRES(tasklist_lock)
 {
+    struct process *tracer = NULL;
+
     CHECK(!task_dead(child));
 
     if (!task_zombie(child))
@@ -631,7 +638,13 @@ static bool process_wait_exit(struct process *child, struct wait_info *winfo)
         goto no;
     }
 
-    WARN_ON(child->sig->nr_threads == 0);
+    if (task_ptraced(child))
+    {
+        tracer = task_tracer(child);
+        /* Can't reap a traced child if we are not the ones tracing. */
+        if (tracer != current)
+            goto no;
+    }
     do_getrusage(RUSAGE_BOTH, &winfo->usage, child);
 
     winfo->pid = child->pid_;
@@ -639,6 +652,17 @@ static bool process_wait_exit(struct process *child, struct wait_info *winfo)
 
     if (wait_should_reap(winfo))
     {
+        if (task_ptraced(child))
+        {
+            ptrace_release_task(child);
+            if (child->parent != current)
+            {
+                /* The real parent will deal with the reaping. We'll only wake it up. */
+                wait_queue_wake_all(&child->parent->sig->wait_child_event);
+                spin_unlock(&child->sighand->signal_lock);
+                goto out;
+            }
+        }
         process_accumulate_rusage(child, &winfo->usage);
         spin_unlock(&child->sighand->signal_lock);
         release_task(child);
@@ -646,41 +670,63 @@ static bool process_wait_exit(struct process *child, struct wait_info *winfo)
     else
         spin_unlock(&child->sighand->signal_lock);
 
+out:
     return true;
 no:
     spin_unlock(&child->sighand->signal_lock);
     return false;
 }
 
-static bool process_wait_stop(struct process *child, struct wait_info *winfo)
+static bool task_has_stop(struct process *child, bool ptrace)
+{
+    struct signal_struct *sig = child->sig;
+
+    if (ptrace)
+        return READ_ONCE(child->thr->status) == THREAD_TRACED;
+    return sig->signal_group_flags & SIGNAL_GROUP_STOPPED;
+}
+
+static bool process_wait_stop(struct process *child, struct wait_info *winfo, bool ptrace)
     REQUIRES(tasklist_lock)
 {
     struct signal_struct *sig = child->sig;
-    if (!(sig->signal_group_flags & SIGNAL_GROUP_STOPPED))
+    unsigned int wstatus;
+
+    if (!task_has_stop(child, ptrace))
         return false;
 
     spin_lock(&child->sighand->signal_lock);
 
-    if (!(sig->signal_group_flags & SIGNAL_GROUP_STOPPED))
+    if (!task_has_stop(child, ptrace))
         goto no;
 
     if (sig->signal_group_flags & SIGNAL_GROUP_EXIT)
         goto no;
 
-    if (!(winfo->options & WSTOPPED))
+    if (!ptrace && !(winfo->options & WSTOPPED))
         goto no;
 
     /* We use exit_code = 0 to know it has been reaped */
-    if (!sig->signal_group_exit_code)
-        goto no;
+    if (ptrace)
+    {
+        if (!child->exit_code)
+            goto no;
+        wstatus = W_STOPPED_SIG(child->exit_code);
+        if (wait_should_reap(winfo))
+            child->exit_code = 0;
+    }
+    else
+    {
+        if (!sig->signal_group_exit_code)
+            goto no;
+        wstatus = sig->signal_group_exit_code;
+        if (wait_should_reap(winfo))
+            sig->signal_group_exit_code = 0;
+    }
 
     do_getrusage(RUSAGE_BOTH, &winfo->usage, child);
-    winfo->pid = task_tgid(child);
-    winfo->wstatus = sig->signal_group_exit_code;
-
-    if (wait_should_reap(winfo))
-        sig->signal_group_exit_code = 0;
-
+    winfo->pid = child->pid_;
+    winfo->wstatus = wstatus;
     spin_unlock(&child->sighand->signal_lock);
     return true;
 no:
@@ -706,7 +752,7 @@ static bool process_wait_cont(struct process *child, struct wait_info *winfo)
         goto no;
 
     do_getrusage(RUSAGE_BOTH, &winfo->usage, child);
-    winfo->pid = task_tgid(child);
+    winfo->pid = child->pid_;
     winfo->wstatus = W_CONTINUED;
     if (wait_should_reap(winfo))
         child->sig->signal_group_flags &= ~SIGNAL_GROUP_CONT;
@@ -721,26 +767,46 @@ no:
 #define WINFO_STATUS_OK     1
 #define WINFO_STATUS_NOHANG 2
 
+static bool wait_handle_task(struct process *task, struct wait_info *winfo, bool ptraced)
+    REQUIRES(tasklist_lock) NO_THREAD_SAFETY_ANALYSIS
+{
+    if (!wait_matches_process(winfo, task))
+        return false;
+
+    winfo->status = 0;
+    if (process_wait_exit(task, winfo, ptraced))
+        return true;
+    if (process_wait_stop(task, winfo, ptraced))
+        return true;
+    /* ptracers don't see continued events. */
+    if (!ptraced && process_wait_cont(task, winfo))
+        return true;
+    return false;
+}
+
 static bool wait_handle_processes(struct process *proc, struct wait_info *winfo)
     REQUIRES(tasklist_lock) NO_THREAD_SAFETY_ANALYSIS
 {
     struct process *child, *next;
     list_for_each_entry_safe (child, next, &proc->children_head, sibbling_node)
     {
-        if (!wait_matches_process(winfo, child))
-            continue;
+        if (wait_handle_task(child, winfo, false))
+        {
+            winfo->status = WINFO_STATUS_OK;
+            return true;
+        }
+    }
 
-        winfo->status = 0;
-        if (!process_wait_exit(child, winfo) && !process_wait_stop(child, winfo) &&
-            !process_wait_cont(child, winfo))
-            continue;
+    list_for_each_entry_safe (child, next, &proc->ptraced, ptrace_node)
+    {
+        if (wait_handle_task(child, winfo, true))
+        {
+            winfo->status = WINFO_STATUS_OK;
+            return true;
+        }
+    }
 
-        winfo->status = WINFO_STATUS_OK;
-        /* We'll want to stop iterating after waiting for a child */
-        break;
-    };
-
-    return winfo->status == WINFO_STATUS_OK;
+    return false;
 }
 
 static bool wait_check_thread_group(struct process *proc, struct wait_info *winfo)
@@ -872,6 +938,7 @@ static void release_task(struct process *task) REQUIRES(tasklist_lock)
      * XXX think this through. Maybe RCU is what we want...
      */
     CHECK(task_zombie(task));
+    WARN_ON_ONCE(task_ptraced(task));
 
     exit_signal(task);
     task_make_dead(task);

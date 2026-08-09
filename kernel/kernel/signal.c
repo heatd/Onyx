@@ -17,16 +17,13 @@
 #include <onyx/panic.h>
 #include <onyx/pid.h>
 #include <onyx/process.h>
+#include <onyx/ptrace.h>
 #include <onyx/signal.h>
 #include <onyx/task_switching.h>
 #include <onyx/vm.h>
 #include <onyx/wait_queue.h>
 
 #include <uapi/signal.h>
-
-static bool notify_process_stop_cont(struct process *task, unsigned int code);
-static int send_signal_to_task(int signal, struct process *task, unsigned int flags,
-                               siginfo_t *info, enum pid_type type);
 
 /* Wide-enough type to contain all signals. In theory we have sigset_t, but this type is nicer to
  * work with */
@@ -300,9 +297,15 @@ static void do_signal_stop(int signo)
         sig->signal_group_flags |= SIGNAL_GROUP_STOPPED;
         notify = true;
     }
-    /* Set THREAD_STOPPED, unlock signal_lock and notify. There's no risk of a race because signal
-     * delivery will take the signal lock, and we set the status before unlocking. */
-    set_current_state(THREAD_STOPPED);
+
+    if (task_ptraced(current))
+        __ptrace_stop(WSTOPSIG(sig->signal_group_exit_code), 0, NULL);
+    else
+    {
+        /* Set THREAD_STOPPED, unlock signal_lock and notify. There's no risk of a race because
+         * signal delivery will take the signal lock, and we set the status before unlocking. */
+        set_current_state(THREAD_STOPPED);
+    }
     clear_task_flag(current, TF_STOP_PENDING);
     spin_unlock(&current->sighand->signal_lock);
 
@@ -349,6 +352,39 @@ static void free_sigpending(struct sigpending *pend)
     kfree(pend);
 }
 
+static bool ptrace_sig(struct sigpending *pending)
+{
+    int sig;
+
+    sig = __ptrace_stop(pending->signum, 0, pending->info);
+    if (!sig)
+        return false;
+
+    /* Signal changed, pretend it came directly from userspace, kill-like */
+    if (sig != pending->signum)
+    {
+        memset(pending->info, 0, sizeof(siginfo_t));
+        rcu_read_lock();
+        pending->info->si_code = SI_USER;
+        pending->info->si_signo = sig;
+        pending->info->si_uid = current->tracer->cred.euid;
+        pending->info->si_pid = task_tgid(current->tracer);
+        rcu_read_unlock();
+        pending->signum = sig;
+    }
+
+    /* If its masked for us, requeue it properly. */
+    if (sigismember(&current->sigmask, sig))
+    {
+        /* XXX ugh, we have to know what the pidtype is here... it should be trivial to figure out
+         * from signal_dequeue */
+        __send_signal_to_task(sig, current, 0, pending->info, PIDTYPE_PID);
+        return false;
+    }
+
+    return true;
+}
+
 bool find_signal(struct arch_siginfo *sinfo)
 {
     struct sigpending *pending;
@@ -390,6 +426,20 @@ bool find_signal(struct arch_siginfo *sinfo)
         }
 
         ksa = &current->sighand->sigtable[pending->signum];
+
+        /* We're being traced? ptracer has the chance of intercepting the signal. Except if SIGKILL
+         * or SA_IMMUTABLE (IMMUTABLE means we're effectively force-killing from a trap). */
+        if (unlikely(current->tracer) && pending->signum != SIGKILL &&
+            !(ksa->sa_flags & SA_IMMUTABLE))
+        {
+            if (!ptrace_sig(pending))
+            {
+                free_sigpending(pending);
+                continue;
+            }
+            /* Reload ksa from any (possible) new signal number */
+            ksa = &current->sighand->sigtable[pending->signum];
+        }
 
         /* Handle basic signal dispositions. */
         if (ksa->sa_handler == SIG_IGN)
@@ -509,11 +559,6 @@ static bool is_signal_ignored(struct process *process, int signal)
            (process->sighand->sigtable[signal].sa_handler == SIG_DFL && is_default_ignored(signal));
 }
 
-bool signal_may_wake(int signum)
-{
-    return signum == SIGCONT || signum == SIGKILL;
-}
-
 static void __signal_drop_sigs(sigmask_t sigs, struct sigqueue *queue)
 {
     struct sigpending *pend, *next;
@@ -570,6 +615,22 @@ void signal_do_special_behaviour(int signal, struct process *task)
     }
 }
 
+static unsigned int signal_wake_flags(int signum)
+{
+    unsigned int flags = 0;
+
+    switch (signum)
+    {
+        case SIGCONT:
+            flags = TWU_TOLERATE_STOPPED;
+            break;
+        case SIGKILL:
+            flags = TWU_TOLERATE_STOPPED | TWU_TOLERATE_TRACED;
+            break;
+    }
+    return flags;
+}
+
 void signal_interrupt_task(struct process *task, int signal)
 {
     struct thread *thr = task->thr;
@@ -577,8 +638,7 @@ void signal_interrupt_task(struct process *task, int signal)
 
     /* We're only waking the thread up for two reasons: It's either in an interruptible sleep
      * OR it's stopped and we're SIGCONT'ing it */
-    if (!thread_wake_up_try(thr, THREAD_INTERRUPTIBLE,
-                            signal_may_wake(signal) ? TWU_TOLERATE_STOPPED : 0))
+    if (!thread_wake_up_try(thr, THREAD_INTERRUPTIBLE, signal_wake_flags(signal)))
         cpu_send_resched(thr->cpu);
 }
 
@@ -608,8 +668,8 @@ set_pending:
     signal_interrupt_task(t, signal);
 }
 
-static int __send_signal_to_task(int signal, struct process *task, unsigned int flags,
-                                 siginfo_t *info, enum pid_type type)
+int __send_signal_to_task(int signal, struct process *task, unsigned int flags, siginfo_t *info,
+                          enum pid_type type)
 {
     /* task->sighand->signal_lock held */
     struct sigpending *pending;
@@ -697,8 +757,8 @@ failure_oom:
     return -ENOMEM;
 }
 
-static int send_signal_to_task(int signal, struct process *task, unsigned int flags,
-                               siginfo_t *info, enum pid_type type)
+int send_signal_to_task(int signal, struct process *task, unsigned int flags, siginfo_t *info,
+                        enum pid_type type)
 {
     int err;
     spin_lock(&task->sighand->signal_lock);
@@ -1423,6 +1483,14 @@ void signal_restore_sigmask(void)
     }
 }
 
+static inline struct process *task_sigparent(void)
+{
+    /* In various signal-related cases, redirect these notifications towards our tracer. */
+    if (current->tracer)
+        return rcu_dereference_protected(current->tracer, lockdep_tasklist_lock_held());
+    return rcu_dereference_protected(current->parent, lockdep_tasklist_lock_held());
+}
+
 /**
  * @brief Notify this task's parent that we're exiting
  * We have to be careful and check if we need to, e.g, autoreap. write_lock needs to be held when
@@ -1434,8 +1502,7 @@ void signal_restore_sigmask(void)
 bool parent_notify(unsigned int exit_code)
 {
     bool autoreap = false;
-    struct process *parent =
-        rcu_dereference_protected(current->parent, lockdep_tasklist_lock_held_write());
+    struct process *parent = task_sigparent();
     struct sighand_struct *sighand = parent->sighand;
     struct k_sigaction *act;
     int sig = SIGCHLD;
@@ -1463,7 +1530,7 @@ bool parent_notify(unsigned int exit_code)
     spin_lock(&sighand->signal_lock);
     act = &sighand->sigtable[sig];
 
-    if (act->sa_handler == SIG_IGN || act->sa_flags & SA_NOCLDWAIT)
+    if (!task_ptraced(current) && (act->sa_handler == SIG_IGN || act->sa_flags & SA_NOCLDWAIT))
     {
         /* SIGCHLD's handler is SIG_IGN? Or SA_NOCLDWAIT? Then we autoreap, as per POSIX */
         autoreap = true;
@@ -1492,9 +1559,9 @@ bool parent_notify(unsigned int exit_code)
  * @param code si_code (CLD_*)
  * @retval true If task was woken up
  */
-static bool notify_process_stop_cont(struct process *task, unsigned int code)
+bool notify_process_stop_cont(struct process *task, unsigned int code)
 {
-    struct process *parent = rcu_dereference_protected(task->parent, lockdep_tasklist_lock_held());
+    struct process *parent = task_sigparent();
     struct sighand_struct *sighand = parent->sighand;
     struct k_sigaction *act;
     int sig = SIGCHLD;

@@ -1105,8 +1105,19 @@ static bool __thread_wake_up(thread *thread, unsigned int cpu, unsigned int stat
     {
         /* Not the state we were expecting. oops. */
         /* XXX task state tech debt makes us so we need to special case stopped... */
-        if (!(flags & TWU_TOLERATE_STOPPED) || status != THREAD_STOPPED)
-            return false;
+        switch (status)
+        {
+            case THREAD_STOPPED:
+                if (!(flags & TWU_TOLERATE_STOPPED))
+                    return false;
+                break;
+            case THREAD_TRACED:
+                if (!(flags & TWU_TOLERATE_TRACED))
+                    return false;
+                break;
+            default:
+                return false;
+        }
     }
     /* 1st case: The thread we're "waking up" is running.
      * In this case, just set the status and return, nothing else needed.

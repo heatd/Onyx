@@ -244,7 +244,9 @@ void set_current_thread(thread_t *t);
 void thread_destroy(thread_t *t);
 
 void thread_wake_up(thread_t *thread);
+
 #define TWU_TOLERATE_STOPPED (1 << 0)
+#define TWU_TOLERATE_TRACED  (1 << 1)
 bool thread_wake_up_try(thread_t *thread, unsigned int state, unsigned int flags);
 
 void sched_sleep_until_wake(void);

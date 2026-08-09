@@ -40,7 +40,8 @@ static void check_for_hung_tasks(void)
 
         /* Interruptible tasks can stay blocked all they want */
         status = READ_ONCE(task->thr->status);
-        if (status == THREAD_INTERRUPTIBLE || status == THREAD_DEAD || status == THREAD_STOPPED)
+        if (status == THREAD_INTERRUPTIBLE || status == THREAD_DEAD || status == THREAD_STOPPED ||
+            status == THREAD_TRACED)
             continue;
         dump_hung_task(task);
     }

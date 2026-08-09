@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016 - 2025 Pedro Falcato
+ * Copyright (c) 2016 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -30,6 +30,7 @@
 #include <onyx/pid.h>
 #include <onyx/proc_event.h>
 #include <onyx/process.h>
+#include <onyx/ptrace.h>
 #include <onyx/random.h>
 #include <onyx/seqlock.h>
 #include <onyx/syscall.h>
@@ -133,6 +134,8 @@ static int dup_sighand(struct process *child)
     return 0;
 }
 
+#define TF_FLAGS_NOFORK (TF_SYSCALL_WORK)
+
 static int dup_signal(struct process *child)
 {
     int i;
@@ -170,7 +173,7 @@ static int dup_signal(struct process *child)
 
     sig->core_state = NULL;
     itimer_init(child);
-    child->flags = current->flags;
+    child->flags = READ_ONCE(current->flags) & ~TF_FLAGS_NOFORK;
     return 0;
 }
 
@@ -363,12 +366,16 @@ static pid_t kernel_clone(struct clone_args *args)
     if (flags & CLONE_VFORK)
         child->vfork_compl = &vfork_cmpl;
 
-    /* Note: sched_start_thread already provides the necessary memory ordering wrt vfork or anything
-     * else */
+    if (task_ptraced(current))
+        ptrace_handle_clone(child, flags);
+
+    /* Note: sched_start_thread already provides the necessary memory ordering wrt vfork or
+     * anything else */
     sched_start_thread(new_thread);
     spin_unlock(&child->sighand->signal_lock);
     write_unlock(&tasklist_lock);
 
+    ptrace_handle_post_clone(flags, pid);
     if (flags & CLONE_VFORK)
     {
         // We wait for the vforked child to do its thing, and then we wait until its safe to exit

@@ -195,7 +195,8 @@ END(x86_scheduler_exit)
 
 ENTRY(ret_from_fork_asm)
     call ret_from_fork
-    jmp x86_scheduler_exit
+    INTERRUPT_STACK_ALIGN
+    jmp x86_interrupt_ret
 END(ret_from_fork_asm)
 
 ENTRY(kthread_entry_asm)
