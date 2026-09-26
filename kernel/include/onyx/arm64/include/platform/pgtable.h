@@ -291,6 +291,11 @@ static inline bool pte_special(pte_t pte)
     return pte_val(pte) & _PAGE_SPECIAL;
 }
 
+static inline bool pmd_special(pmd_t pmd)
+{
+    return pmd_val(pmd) & _PAGE_SPECIAL;
+}
+
 static inline bool pte_accessed(pte_t pte)
 {
     return pte_val(pte) & _PAGE_ACCESSED;
@@ -335,6 +340,16 @@ static inline pte_t pte_mkyoung(pte_t pte)
 static inline pte_t pte_mkwrite(pte_t pte)
 {
     return __pte((pte_val(pte) | _PAGE_DIRTY) & ~_PAGE_READONLY);
+}
+
+static inline pte_t pte_mkpte_from_huge(pmd_t pmd)
+{
+    return __pte(pmd_val(pmd) & ~_PAGE_HUGE);
+}
+
+static inline pte_t pte_advance_addr(pte_t pte)
+{
+    return __pte(pte_val(pte) + PAGE_SIZE);
 }
 
 /* PML4-level hugepages not supported on x86, for now... */
