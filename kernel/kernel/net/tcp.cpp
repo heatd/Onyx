@@ -1024,14 +1024,13 @@ static struct packetbuf *tcp_get_segment(struct tcp_socket *sock, int flags)
             break;
         }
 
-        if (list_is_empty(&sock->read_queue) && flags & MSG_DONTWAIT)
+        if (sock->shutdown_state & SHUTDOWN_RD)
+            return NULL;
+        if (flags & MSG_DONTWAIT)
         {
             st = -EWOULDBLOCK;
             goto out_err;
         }
-
-        if (list_is_empty(&sock->read_queue) && sock->shutdown_state & SHUTDOWN_RD)
-            return NULL;
 
         st = wait_for_event_socklocked_interruptible_2(
             &sock->rx_wq, !list_is_empty(&sock->read_queue) || sock->shutdown_state & SHUTDOWN_RD,
