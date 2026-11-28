@@ -40,7 +40,7 @@ struct ip6hdr
     uint8_t hop_limit;
     in6_addr src_addr;
     in6_addr dst_addr;
-} __attribute__((packed));
+};
 
 #define IN6ADDR_ALL_ROUTERS {0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}
 #define IN6ADDR_ALL_NODES   {0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
