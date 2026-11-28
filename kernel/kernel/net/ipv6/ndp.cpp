@@ -177,7 +177,7 @@ int ndp_handle_ns(netif *nif, packetbuf *buf)
         return -EINVAL;
 
     auto iphdr = (const ip6hdr *) buf->net_header;
-
+    const struct icmp6_source_link_layer_opt *sll = nullptr;
     auto ndp = (struct nd_neighbor_solicit *) buf->data;
 
     neigh_proto_addr addr;
@@ -189,6 +189,58 @@ int ndp_handle_ns(netif *nif, packetbuf *buf)
     {
         /* TODO */
         return 0;
+    }
+
+    const char *optptr = (const char *) (ndp + 1);
+    ssize_t options_len = buf->length() - sizeof(nd_neighbor_solicit);
+
+    /* Each option is at least 8 bytes long */
+    while (options_len >= 8)
+    {
+        auto hdr = (const icmp6_opt_header *) optptr;
+        auto length = hdr->length << 3;
+        if (length > options_len || !length)
+        {
+            /* RFC4861 4.6: The value 0 is invalid. Nodes MUST silently discard an ND packet that
+             * contains an option with length zero */
+            return 0;
+        }
+
+        switch (hdr->type)
+        {
+            case ND_OPT_SOURCE_LINKADDR: {
+                if (length != 8)
+                    return 0;
+                sll = (struct icmp6_source_link_layer_opt *) hdr;
+                break;
+            }
+        }
+
+        optptr += length;
+        options_len -= length;
+    }
+
+    /* 7.2.3 If the Source Address is not the unspecified address and, [...], the solicitation
+     * includes a Source Link-Layer Address option, then the recipient SHOULD create or update the
+     * Neighbor Cache entry for the IP Source Address of the solicitation. */
+    if (!IN6_IS_ADDR_UNSPECIFIED(&iphdr->src_addr) && sll)
+    {
+        union neigh_proto_addr newaddr = {.in6addr = iphdr->src_addr};
+        int added;
+        struct neighbour *src_neigh =
+            neigh_add(&ndp_table, &newaddr, nif, GFP_ATOMIC, &ndp_ops, &added);
+        if (src_neigh)
+        {
+            write_seqlock(&src_neigh->neigh_seqlock);
+            if (added || src_neigh->hwaddr_len != ETH_ALEN ||
+                memcmp(src_neigh->hwaddr, sll->hwaddr, ETH_ALEN))
+            {
+                __neigh_complete_lookup(src_neigh, sll->hwaddr, ETH_ALEN);
+                src_neigh->state = NUD_STALE;
+            }
+            write_sequnlock(&src_neigh->neigh_seqlock);
+            neigh_put(src_neigh);
+        }
     }
 
     constexpr size_t source_link_layer_opt = sizeof(icmp6_source_link_layer_opt) + 6;
