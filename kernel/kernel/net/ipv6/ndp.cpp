@@ -177,6 +177,8 @@ out_put:
     return err;
 }
 
+static const in6_addr all_nodes = {{IN6ADDR_ALL_NODES}};
+
 int ndp_handle_ns(netif *nif, packetbuf *buf)
 {
     if (buf->length() < sizeof(nd_neighbor_solicit))
@@ -185,6 +187,7 @@ int ndp_handle_ns(netif *nif, packetbuf *buf)
     auto iphdr = (const ip6hdr *) buf->net_header;
     const struct icmp6_source_link_layer_opt *sll = nullptr;
     auto ndp = (struct nd_neighbor_solicit *) buf->data;
+    bool src_unspec = IN6_IS_ADDR_UNSPECIFIED(&iphdr->src_addr);
 
     neigh_proto_addr addr;
     addr.in6addr = ndp->nd_ns_target;
@@ -229,7 +232,7 @@ int ndp_handle_ns(netif *nif, packetbuf *buf)
     /* 7.2.3 If the Source Address is not the unspecified address and, [...], the solicitation
      * includes a Source Link-Layer Address option, then the recipient SHOULD create or update the
      * Neighbor Cache entry for the IP Source Address of the solicitation. */
-    if (!IN6_IS_ADDR_UNSPECIFIED(&iphdr->src_addr) && sll)
+    if (!src_unspec && sll)
     {
         union neigh_proto_addr newaddr = {.in6addr = iphdr->src_addr};
         int added;
@@ -255,6 +258,9 @@ int ndp_handle_ns(netif *nif, packetbuf *buf)
     sol->nd_na_target = addr.in6addr;
     sol->nd_na_flags_reserved = ND_NA_FLAG_SOLICITED | ND_NA_FLAG_OVERRIDE;
 
+    if (src_unspec)
+        sol->nd_na_flags_reserved &= ~ND_NA_FLAG_SOLICITED;
+
     auto *opt = new (&buf_[sizeof(nd_neighbor_advert)]) icmp6_source_link_layer_opt;
     opt->hdr.type = ND_OPT_TARGET_LINKADDR;
     opt->hdr.length = 1;
@@ -263,7 +269,7 @@ int ndp_handle_ns(netif *nif, packetbuf *buf)
     memcpy(&opt->hwaddr, mac, 6);
 
     auto from = inet_sock_address{ndp_pick_from(nif), 0, nif->if_id};
-    auto to = inet_sock_address{iphdr->src_addr, 0, nif->if_id};
+    auto to = inet_sock_address{src_unspec ? all_nodes : iphdr->src_addr, 0, nif->if_id};
 
     auto route = ip::v6::get_v6_proto()->route(from, to, AF_INET6);
     if (route.has_error())
