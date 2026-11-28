@@ -50,6 +50,12 @@ const struct neigh_ops ndp_ops = {
     .output = ip6_finish_output,
 };
 
+struct in6_addr ndp_pick_from(struct netif *netif)
+{
+    /* TODO: This is _too_ simple and doesn't properly handle answering like we want it to. */
+    return netif_get_v6_address(netif, INET6_ADDR_LOCAL | INET6_ADDR_HOST);
+}
+
 static inline bool valid_nda(const struct packetbuf *pbf, const struct nd_neighbor_advert *adv)
 {
     /* rfc4861 7.1.2 Validation of Neighbor Advertisements */
@@ -256,7 +262,7 @@ int ndp_handle_ns(netif *nif, packetbuf *buf)
     const auto &mac = nif->mac_address;
     memcpy(&opt->hwaddr, mac, 6);
 
-    auto from = inet_sock_address{in6addr_any, 0, nif->if_id};
+    auto from = inet_sock_address{ndp_pick_from(nif), 0, nif->if_id};
     auto to = inet_sock_address{iphdr->src_addr, 0, nif->if_id};
 
     auto route = ip::v6::get_v6_proto()->route(from, to, AF_INET6);
@@ -319,7 +325,7 @@ int ndp_submit_request(struct neighbour *neigh, struct netif *netif)
     const auto &mac = netif->mac_address;
     memcpy(&opt->hwaddr, mac, 6);
 
-    auto from = inet_sock_address{in6addr_any, 0, netif->if_id};
+    auto from = inet_sock_address{ndp_pick_from(netif), 0, netif->if_id};
     auto to = inet_sock_address{solicited_node_address(target_addr), 0, netif->if_id};
 
     auto route = ip::v6::get_v6_proto()->route(from, to, AF_INET6);
