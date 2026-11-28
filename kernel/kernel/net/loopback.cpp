@@ -99,7 +99,7 @@ void loopback_init()
 
     if_inet6_addr addr;
     addr.address = in6addr_loopback;
-    addr.flags = INET6_ADDR_GLOBAL;
+    addr.flags = INET6_ADDR_HOST;
     addr.prefix_len = 0;
 
     assert(netif_add_v6_address(n, addr) == 0);

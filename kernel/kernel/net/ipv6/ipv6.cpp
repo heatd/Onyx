@@ -209,6 +209,8 @@ static void print_v6_addr(const in6_addr &addr)
 uint16_t flags_from_dest(const in6_addr &dst)
 {
     /* TODO: There should be more cases of this */
+    if (IN6_IS_ADDR_LOOPBACK(&dst))
+        return INET6_ADDR_HOST;
 
     if (dst.s6_addr[0] == 0xff || (dst.s6_addr[0] == 0xfe && dst.s6_addr[1] == 0x80))
     {
@@ -383,7 +385,7 @@ expected<inet_route, int> route_local(const inet_sock_address &to, netif *requir
     rt.gateway_addr = {};
     rt.nif = dest_netif;
     rt.mask.in6 = in6addr_any;
-    rt.src_addr.in6 = netif_get_v6_address(rt.nif, INET6_ADDR_LOCAL);
+    rt.src_addr.in6 = netif_get_v6_address(rt.nif, INET6_ADDR_LOCAL | INET6_ADDR_HOST);
     rt.dst_hw = nullptr;
 
     return rt;
