@@ -13,6 +13,38 @@
 #include <onyx/rculist.h>
 #include <onyx/rcupdate.h>
 
+/**
+ * tcp_connreq locking/usage rules:
+ * Each TCP connreq has 3 locks attached to it:
+ *  tc_lock protects most of the state (but we'll see below how this works, in more depth).
+ *  connreq_locks[idx] protects ->tc_hashtab_node
+ *  tc_sock->socket_lock.lock_ (socket lock in BH mode) protects tc_list_node, and excludes against
+ *   the listener dying.
+ *
+ * tc_lock usage rules:
+ *  for a connreq to be used validly, we need to 1) grab the lock and 2) check for tc_dead.
+ *  if ->tc_dead is set, the connreq is _not_ valid. do not do anything. It is probably pending a
+ *  free.
+ * connreq dropping rules:
+ *  for a connreq to be dropped, we need to 1) "kill" the connreq, marking it for freeing.
+ *  2) (try to) grab the parent socket and lock it.
+ *  3) re-lock ->tc_lock under the parent BH lock
+ *  4) re-check ->tc_sock. If it is different, we were dropped by the listening socket.
+ *  5) under these two locks, with the connreq marked for freeing, remove the ->tc_list_node.
+ * (relevant code: tcp_kill_connreq, tcp_drop_connreq, tcp_stop_listen)
+ *
+ * Note that, on the listening side, dropping these connreqs does ->tc_sock = NULL + remove
+ * ->tc_list_node. When ->tc_sock is OK, and we are "dropping" a connreq, we get to do the honors of
+ * taking it off the list. Otherwise, we only have to mark it as free (with kill_connreq). The
+ * listening side did the list cleanup for us.
+ * Also note: timer try-cancel is only safe because timers run under softirq context, and thus
+ * excludes against the RCU freeing of the connreq while it is queued for execution in a timer.
+ *
+ * Locking ordering:
+ * connreq_locks[]
+ * conn->tc_sock->socket_lock.lock_
+ *   conn->tc_lock
+ */
 
 struct list_head connreq_table[64];
 static struct spinlock connreq_locks[64];
@@ -34,7 +66,7 @@ static void tcp_add_to_synacks(struct tcp_connreq *conn)
     spin_unlock(&connreq_locks[idx]);
 }
 
-static void tcp_remove_synack(struct tcp_connreq *conn)
+void tcp_remove_synack(struct tcp_connreq *conn)
 {
     const socket_id id(IPPROTO_TCP, AF_INET, conn->tc_src, conn->tc_dst);
     u32 hash = inet_socket::make_hash_from_id(id);
@@ -969,22 +1001,43 @@ static inline void tcp_connreq_init(struct tcp_socket *sock, struct tcp_connreq 
     conn->tc_rcv_nxt = hdr->sequence_number + 1;
 }
 
+void tcp_kill_connreq(struct tcp_connreq *tc)
+{
+    bool was_dead;
+
+    lockdep_assert_held(&tc->tc_lock);
+    was_dead = tc->tc_dead != 0;
+    if (!was_dead)
+        tc->tc_dead = 1;
+    spin_unlock(&tc->tc_lock);
+
+    if (was_dead)
+        return;
+
+    tcp_remove_synack(tc);
+    /* It's ok if the timer is still running. Timers implicitly run with preemption disabled, thus
+     * RCU is implicitly excluded. Which means that the kfree_rcu()'s effects below should properly
+     * exclude against any running timer, avoiding a UAF. */
+    timer_cancel_try(&tc->retransmit_timer);
+    if (tc->tc_syndata)
+        pbf_put_ref(tc->tc_syndata);
+    kfree_rcu(tc, tc_rcu_head);
+}
+
 /**
  * @brief Drop a TCP connreq from the queues
  * Note: req->tc_lock and rcu_read_lock are held
  *
  * @param req Request to be dropped and rcu-freed
- * @retval 0 if we dropped the request
- * @retval -ESTALE if we were too late
+ * @retval parent socket, locked and held.
+ * @retval NULL is connreq is stale.
  */
-static int tcp_drop_connreq(struct tcp_connreq *conn)
+static struct tcp_socket *__tcp_drop_connreq(struct tcp_connreq *conn)
 {
     struct tcp_socket *parent = conn->tc_sock;
-    conn->tc_dead = 1;
 
-    spin_unlock(&conn->tc_lock);
-
-    tcp_remove_synack(conn);
+    lockdep_assert(rcu_read_lock_held());
+    tcp_kill_connreq(conn);
 
     /* TRICKYNESS ENSUING: No locks are held at the moment. Because the connreq isn't dead
      * (!tc_dead) _and it's locked_, we know the parent socket is valid and alive. So we need to
@@ -1005,27 +1058,45 @@ static int tcp_drop_connreq(struct tcp_connreq *conn)
      **/
 
     if (!parent->ref_not_zero())
-        return -ESTALE;
+        return NULL;
 
     parent->socket_lock.lock_bh();
     spin_lock(&conn->tc_lock);
 
     if (conn->tc_sock != parent)
     {
+        /* Correctness note: when connreq is killed from the listener's side (usually, the listening
+         * socket was closed), conn->tc_list_node was already unconditionally dropped from that
+         * side. We don't need to do anything, despite having dealt with the rest of the connreq
+         * destruction and kfree_rcu(). */
         parent->socket_lock.unlock_bh();
         spin_unlock(&conn->tc_lock);
         parent->unref();
-        return -ESTALE;
-    }
-    else
-    {
-        conn->tc_sock = NULL;
-        /* Note: there's no need to cancel the retransmit timer, since this only runs from the
-         * retransmit timer itself. */
-        list_remove(&conn->tc_list_node);
-        kfree_rcu(conn, tc_rcu_head);
+        return NULL;
     }
 
+    conn->tc_sock = NULL;
+    list_remove(&conn->tc_list_node);
+
+    /* conn tc_lock returned held, socket_lock returned held, parent ref'd */
+    return parent;
+}
+
+/**
+ * @brief Drop a TCP connreq from the queues
+ * Note: req->tc_lock and rcu_read_lock are held
+ *
+ * @param req Request to be dropped and rcu-freed
+ * @retval 0 if we dropped the request
+ * @retval -ESTALE if we were too late
+ */
+static int tcp_drop_connreq(struct tcp_connreq *conn)
+{
+    struct tcp_socket *parent;
+
+    parent = __tcp_drop_connreq(conn);
+    if (!parent)
+        return -ESTALE;
     spin_unlock(&conn->tc_lock);
     parent->socket_lock.unlock_bh();
     parent->unref();
@@ -1038,8 +1109,17 @@ static int tcp_drop_connreq(struct tcp_connreq *conn)
 static void tcp_do_synack_retransmit(struct clockevent *ce)
 {
     struct tcp_connreq *conn = (struct tcp_connreq *) ce->priv;
+
+    /* The correctness of other users dropping a connreq without being the timer itself requires the
+     * implicit protection of preemption being disabled (roughly implying RCU being held). */
+    lockdep_assert(sched_is_preemption_disabled());
+
     rcu_read_lock();
     spin_lock(&conn->tc_lock);
+    /* Dead? do nothing. */
+    if (conn->tc_dead)
+        goto out;
+
     if (conn->retry == TCP_SYNACK_RETRIES)
     {
         tcp_drop_connreq(conn);
@@ -1051,6 +1131,7 @@ static void tcp_do_synack_retransmit(struct clockevent *ce)
     conn->retry++;
     ce->deadline = clocksource_get_time() + (TCP_SYNACK_RTO_NS << conn->retry);
     timer_queue_clockevent(ce);
+out:
     spin_unlock(&conn->tc_lock);
     rcu_read_unlock();
 }
@@ -1062,7 +1143,6 @@ static void tcp_setup_synack_retransmit(struct tcp_connreq *conn)
     clockevent_init(ce, tcp_do_synack_retransmit, 0);
     ce->deadline = clocksource_get_time() + TCP_SYNACK_RTO_NS;
     ce->priv = conn;
-    timer_queue_clockevent(&conn->retransmit_timer);
 }
 
 static int tcp_input_listen(struct tcp_socket *sock, struct packetbuf *pbf)
@@ -1111,9 +1191,25 @@ static int tcp_input_listen(struct tcp_socket *sock, struct packetbuf *pbf)
     }
 
     tcp_setup_synack_retransmit(connreq);
+
+    /* RCU keeps connreq alive after a (mostly theoretical) expiration. */
+    rcu_read_lock();
     tcp_add_to_synacks(connreq);
 
-    return tcp_send_synack(connreq);
+    /* Queue the timer *after* adding to synacks. This is because subtle (mostly theoretical) races
+     * can happen between tcp_setup_synack_retransmit and add_to_synacks, which could
+     * (THEORETICALLY) result in a timer removing from synacks (on a full timeout) before being
+     * initialized. */
+    spin_lock(&connreq->tc_lock);
+    err = 0;
+    if (!connreq->tc_dead)
+    {
+        timer_queue_clockevent(&connreq->retransmit_timer);
+        err = tcp_send_synack(connreq);
+    }
+    spin_unlock(&connreq->tc_lock);
+    rcu_read_unlock();
+    return err;
 }
 
 static int tcp_input_conn(struct tcp_connreq *conn, struct packetbuf *pbf)
@@ -1221,64 +1317,28 @@ static int tcp_input_conn(struct tcp_connreq *conn, struct packetbuf *pbf)
 
     /* Now that we're releasing the lock, we need to tell new segments to go for the proper bound
      * socket instead. */
-    conn->tc_dead = 1;
-    parent = conn->tc_sock;
+    /* tc_dead shan't be set here. */
+    WARN_ON(conn->tc_dead);
     rcu_read_lock();
 
-    spin_unlock(&conn->tc_lock);
-
-    tcp_remove_synack(conn);
-
-    /* TRICKYNESS ENSUING: No locks are held at the moment. Because the connreq isn't dead
-     * (!tc_dead) _and it's locked_, we know the parent socket is valid and alive. So we need to
-     * dequeue and requeue ourselves in the parent socket. Because locking ordering goes:
-     *  sock->lock -> connreq->tc_lock
-     * we need to release our lock and relock from the top. This only works properly because we
-     * hold the RCU read lock and the tcp_socket cache is TYPESAFE_BY_RCU. So, basically, in a nice
-     * diagram:
-     *  [grabbed connreq from queues, locked, !tc_dead, tc_sock valid] -> [tc_dead = 1, grab valid
-     * sock pointer] -> [grab rcu read lock, unlock tc_lock (sock pointer type stability is
-     * guaranteed)] -> [lock sock, lock tc_lock] -> [recheck tc_sock. If it changed, we got
-     * killed by socket destruction].
-     **/
-
-    /* Under the RCU lock (reference has to be valid), grab the ref if not zero, then lock, then
-     * recheck stuff. The ref makes it so socket_lock doesn't go byebye while we hold it.
-     * TODO: Maybe we could avoid this?
-     **/
-    if (!parent->ref_not_zero())
+    /* __tcp_drop_connreq unlocks and kills the conn. The RCU lock keeps it alive. */
+    parent = __tcp_drop_connreq(conn);
+    if (!parent)
     {
+        /* Stale :/ Send a RST and bail. */
+        tcp_send_active_reset(sock, GFP_ATOMIC);
         tcp_set_state(sock, TCP_STATE_CLOSED);
         rcu_read_unlock();
         sock->unref();
         return 0;
     }
 
-    parent->socket_lock.lock_bh();
-    spin_lock(&conn->tc_lock);
-
-    if (conn->tc_sock != parent)
-    {
-        /* We were deleted :( Kill the socket and bail. Whoever killed us already sent a RST anyway.
-         */
-        tcp_set_state(sock, TCP_STATE_CLOSED);
-        sock->unref();
-    }
-    else
-    {
-        conn->tc_sock = NULL;
-        timer_cancel_event(&conn->retransmit_timer);
-        list_remove(&conn->tc_list_node);
-        kfree_rcu(conn, tc_rcu_head);
-        /* We can double up this conn_queue as a list node, because sock->conn_queue will never be
-         * in a LISTEN state */
-        list_add_tail(&sock->conn_queue, &parent->accept_queue);
-        wait_queue_wake_all(&parent->rx_wq);
-    }
-
+    /* We can double up this conn_queue as a list node, because sock->conn_queue will never be
+     * in a LISTEN state */
+    list_add_tail(&sock->conn_queue, &parent->accept_queue);
+    wait_queue_wake_all(&parent->rx_wq);
     spin_unlock(&conn->tc_lock);
     parent->socket_lock.unlock_bh();
-
     parent->unref();
     rcu_read_unlock();
     return 0;

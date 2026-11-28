@@ -141,12 +141,11 @@ struct tcp_connreq
 {
     struct spinlock tc_lock;
     struct inet_sock_address tc_src;
-    struct inet_sock_address tc_dst;
     union {
-        struct list_head tc_list_node;
+        struct inet_sock_address tc_dst;
         struct rcu_head tc_rcu_head;
     };
-
+    struct list_head tc_list_node;
     struct list_head tc_hashtab_node;
     struct tcp_socket *tc_sock;
     struct packetbuf *tc_syndata;
@@ -291,6 +290,8 @@ void tcp_send_rst(struct tcp_socket *sock, struct packetbuf *pbf);
 void tcp_done(struct tcp_socket *sock);
 void tcp_done_error(struct tcp_socket *sock, int err);
 void tcp_time_wait(struct tcp_socket *sock);
+void tcp_send_active_reset(struct tcp_socket *sock, gfp_t gfp);
+void tcp_kill_connreq(struct tcp_connreq *tc);
 
 static inline u32 tcp_receive_window(const struct tcp_socket *tp)
 {
