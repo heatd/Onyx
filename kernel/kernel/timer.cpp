@@ -203,25 +203,25 @@ static struct timer *timer_cancel_event_try(struct clockevent *ev)
 {
     struct timer *timer, *ret;
     unsigned long cpu_flags;
+    bool running;
 
     timer = lock_timer(ev, &cpu_flags);
     if (!timer)
         return NULL;
 
-    /* Running? Lets spin on this */
-    ret = timer;
-    if (timer->executing == ev)
-        goto out;
-
-    ret = NULL;
+    running = timer->executing == ev;
     if (clockevent_pending(ev))
     {
         atomic_and_relaxed(ev->flags, ~CLOCKEVENT_FLAG_POISON);
         list_del_init(&ev->list_node);
-        ev->timer = NULL;
+        /* If it's running, we _really_ can't NULL this out, otherwise any subsequent sync-cancels
+         * will miss this. */
+        if (!running)
+            ev->timer = NULL;
     }
 
-out:
+    /* Running? Lets spin on this */
+    ret = running ? timer : NULL;
     spin_unlock_irqrestore(&timer->event_list_lock, cpu_flags);
     return ret;
 }
