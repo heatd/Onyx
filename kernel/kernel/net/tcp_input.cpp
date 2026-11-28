@@ -77,15 +77,11 @@ void tcp_remove_synack(struct tcp_connreq *conn)
     spin_unlock(&connreq_locks[idx]);
 }
 
-static struct tcp_connreq *tcp4_find_synacks(in_addr_t src_ip, in_port_t src_port, in_addr_t dst_ip,
-                                             in_port_t dst_port)
+__always_inline static struct tcp_connreq *__tcp_find_synacks(inet_sock_address &remote,
+                                                              inet_sock_address &us, int domain)
 {
     struct tcp_connreq *req = NULL;
-    const in_addr in = {src_ip};
-    const in_addr out = {dst_ip};
-    inet_sock_address remote{in, src_port};
-    inet_sock_address us{out, dst_port};
-    const socket_id id(IPPROTO_TCP, AF_INET, us, remote);
+    const socket_id id(IPPROTO_TCP, domain, us, remote);
 
     u32 hash = inet_socket::make_hash_from_id(id);
     u32 idx = hash & (64 - 1);
@@ -94,9 +90,10 @@ static struct tcp_connreq *tcp4_find_synacks(in_addr_t src_ip, in_port_t src_por
 
     list_for_each_entry_rcu (req, &connreq_table[idx], tc_hashtab_node)
     {
-        if (req->tc_domain != AF_INET)
+        if (req->tc_domain != domain)
             continue;
-        if (!req->tc_dst.equals(remote, true) || !req->tc_src.equals(us, true))
+        if (!req->tc_dst.equals(remote, domain == AF_INET) ||
+            !req->tc_src.equals(us, domain == AF_INET))
             continue;
         spin_lock(&req->tc_lock);
 
@@ -113,6 +110,24 @@ static struct tcp_connreq *tcp4_find_synacks(in_addr_t src_ip, in_port_t src_por
 out:
     rcu_read_unlock();
     return req;
+}
+
+static struct tcp_connreq *tcp4_find_synacks(in_addr_t src_ip, in_port_t src_port, in_addr_t dst_ip,
+                                             in_port_t dst_port)
+{
+    const in_addr in = {src_ip};
+    const in_addr out = {dst_ip};
+    inet_sock_address remote{in, src_port};
+    inet_sock_address us{out, dst_port};
+    return __tcp_find_synacks(remote, us, AF_INET);
+}
+
+static struct tcp_connreq *tcp6_find_synacks(in6_addr &src_ip, in_port_t src_port, in6_addr &dst_ip,
+                                             in_port_t dst_port, u32 scope)
+{
+    inet_sock_address remote{src_ip, src_port, scope};
+    inet_sock_address us{dst_ip, dst_port, scope};
+    return __tcp_find_synacks(remote, us, AF_INET6);
 }
 
 static void pbf_eat_head(struct packetbuf *pbf, unsigned int len)
@@ -1657,6 +1672,8 @@ int tcp6_handle_packet(const inet_route &route, packetbuf *buf)
 {
     auto ip_header = (struct ip6hdr *) buf->net_header;
     auto header = (struct tcp_header *) pbf_pull(buf, sizeof(struct tcp_header));
+    struct tcp_connreq *conn;
+    int err;
 
     if (!header || !validate_tcp_packet(header, buf->length())) [[unlikely]]
         return TCP_DROP_BAD_PACKET;
@@ -1667,6 +1684,19 @@ int tcp6_handle_packet(const inet_route &route, packetbuf *buf)
     // TCP connections don't run on broadcast/mcast
     if (route.flags & (INET4_ROUTE_FLAG_BROADCAST | INET4_ROUTE_FLAG_MULTICAST))
         return TCP_DROP_BAD_PACKET;
+
+    conn = tcp6_find_synacks(ip_header->src_addr, header->source_port, ip_header->dst_addr,
+                             header->dest_port, route.nif->if_id);
+    if (unlikely(conn))
+    {
+        err = tcp_input_conn(conn, buf);
+        if (err)
+        {
+            pr_info("input_conn drop %d\n", err);
+            return err;
+        }
+        /* Fallthrough. Generic code will handle the rest of the connection */
+    }
 
     ref_guard<tcp_socket> socket{inet6_resolve_socket_conn<tcp_socket>(
         ip_header->src_addr, header->source_port, ip_header->dst_addr, header->dest_port,
