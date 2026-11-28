@@ -1142,6 +1142,63 @@ static int tcp_send_fin(struct tcp_socket *sock)
     return 0;
 }
 
+static void tcp_destroy_sock(struct tcp_socket *sock);
+
+static struct tcp_socket *tcp_pop_accept(struct tcp_socket *sock)
+{
+    struct tcp_socket *ret = NULL;
+
+    hybrid_lock_bh(&sock->socket_lock);
+    ret = list_first_entry_or_null(&sock->accept_queue, struct tcp_socket, conn_queue);
+    if (ret)
+        list_remove(&ret->conn_queue);
+    hybrid_unlock_bh(&sock->socket_lock);
+    return ret;
+}
+
+static bool tcp_has_accept(struct tcp_socket *sock)
+{
+    return !list_is_empty_rcu(&sock->accept_queue);
+}
+
+static void tcp_stop_listen(struct tcp_socket *sock)
+{
+    struct tcp_connreq *tc, *next;
+    struct tcp_socket *tp;
+
+    /* Pre-condition for correctness is that the state must not be in the LISTEN state. Otherwise,
+     * we can keep queuing after returning. */
+    DCHECK(sock->state != TCP_STATE_LISTEN);
+
+    /* SAFETY: Nothing can be removed without holding socket_lock in BH mode. */
+    /* Drain/orphan the conn_queue first. This will ensure that racing TCP connreq completes will
+     * either be queued on the accept_queue, or dropped (either by us in kill_connreq, or the input
+     * path). */
+    hybrid_lock_bh(&sock->socket_lock);
+
+    list_for_each_entry_safe (tc, next, &sock->conn_queue, tc_list_node)
+    {
+        spin_lock(&tc->tc_lock);
+        tc->tc_sock = NULL;
+        list_remove(&tc->tc_list_node);
+        tcp_kill_connreq(tc);
+    }
+
+    hybrid_unlock_bh(&sock->socket_lock);
+
+    while ((tp = tcp_pop_accept(sock)))
+    {
+        hybrid_lock(&tp->socket_lock);
+        tcp_send_active_reset(tp, GFP_KERNEL);
+        tcp_set_state(tp, TCP_STATE_CLOSED);
+        tp->dead = 1;
+        __unlock_sock(&tp->socket_lock, tp);
+        tcp_destroy_sock(tp);
+    }
+
+    WARN_ON(!list_is_empty(&sock->accept_queue));
+}
+
 // clang-format off
 static const enum tcp_state post_wr_shutdown_states[] = {
     [TCP_STATE_LISTEN] = TCP_STATE_CLOSED,
@@ -1164,6 +1221,13 @@ static int tcp_shutdown(struct socket *sock_, int how)
     int err;
     struct tcp_socket *sock = TCP_SOCK(sock_);
     scoped_hybrid_lock g{sock->socket_lock, sock};
+
+    if (sock->state == TCP_STATE_LISTEN)
+    {
+        /* LISTEN -> CLOSED Just Works */
+        tcp_set_state(sock, TCP_STATE_CLOSED);
+        tcp_stop_listen(sock);
+    }
 
     if (how & SHUTDOWN_WR)
     {
@@ -1193,7 +1257,7 @@ static int tcp_shutdown(struct socket *sock_, int how)
 
 /* In cases where we close a socket while having unread data, we send an active reset. This
  * behavior is sanctioned by RFC1122 and RFC2525. */
-static void tcp_send_active_reset(struct tcp_socket *sock, gfp_t gfp)
+void tcp_send_active_reset(struct tcp_socket *sock, gfp_t gfp)
 {
     struct packetbuf *pbf = pbf_alloc(gfp);
     if (!pbf)
@@ -1211,7 +1275,7 @@ static void tcp_send_active_reset(struct tcp_socket *sock, gfp_t gfp)
     pbf_put_ref(pbf);
 }
 
-void tcp_destroy_sock(struct tcp_socket *sock)
+static void tcp_destroy_sock(struct tcp_socket *sock)
 {
     struct packetbuf *pbf, *next;
     DCHECK(sock->dead);
@@ -1268,6 +1332,13 @@ static void tcp_close(struct socket *sock_)
     struct tcp_socket *sock = TCP_SOCK(sock_);
     sock->socket_lock.lock();
 
+    if (sock->state == TCP_STATE_LISTEN)
+    {
+        /* LISTEN -> CLOSED Just Works */
+        tcp_set_state(sock, TCP_STATE_CLOSED);
+        tcp_stop_listen(sock);
+    }
+
     if (!list_is_empty(&sock->read_queue))
     {
         tcp_send_active_reset(sock, GFP_KERNEL);
@@ -1284,11 +1355,6 @@ static void tcp_close(struct socket *sock_)
         tcp_set_state(sock, post_wr_shutdown_states[sock->state]);
     }
 
-    if (sock->state == TCP_STATE_LISTEN)
-    {
-        /* LISTEN -> CLOSED Just Works */
-        tcp_set_state(sock, TCP_STATE_CLOSED);
-    }
     sock->shutdown_state = SHUTDOWN_RDWR;
     sock->dead = true;
     sock->socket_lock.unlock_sock(sock_);
@@ -1320,26 +1386,44 @@ static int tcp_listen(struct socket *sock_)
     return 0;
 }
 
+static struct tcp_socket *tcp_get_accept(struct tcp_socket *sock, int flags)
+{
+    int err;
+
+    if (tcp_has_accept(sock))
+        goto good;
+    if (sock->state != tcp_state::TCP_STATE_LISTEN)
+        return (struct tcp_socket *) ERR_PTR(-EINVAL);
+    if (flags & O_NONBLOCK)
+        return (struct tcp_socket *) ERR_PTR(-EWOULDBLOCK);
+
+    err = wait_for_event_socklocked_interruptible_2(&sock->rx_wq,
+                                                    tcp_has_accept(sock) ||
+                                                        (sock->shutdown_state & SHUTDOWN_RD) ||
+                                                        sock->state != tcp_state::TCP_STATE_LISTEN,
+                                                    sock);
+    if (err)
+        return (struct tcp_socket *) ERR_PTR(err);
+    if (sock->shutdown_state & SHUTDOWN_RD || sock->state != tcp_state::TCP_STATE_LISTEN)
+        return (struct tcp_socket *) ERR_PTR(-EINVAL);
+good:
+    return tcp_pop_accept(sock);
+}
+
 struct socket *tcp_accept(struct socket *sock_, int flags)
 {
     struct tcp_socket *sock = TCP_SOCK(sock_);
     struct tcp_socket *new_sock;
-    int err;
 
-    sock->socket_lock.lock();
-    CHECK(sock->state == TCP_STATE_LISTEN);
-    err = wait_for_event_socklocked_interruptible_2(&sock->rx_wq,
-                                                    !list_is_empty(&sock->accept_queue), sock);
-    if (err)
+    hybrid_lock(&sock->socket_lock);
+    new_sock = tcp_get_accept(sock, flags);
+    if (IS_ERR(new_sock))
     {
-        sock->socket_lock.unlock();
-        return NULL;
+        /* Rah, API wart. */
+        errno = -PTR_ERR(new_sock);
+        new_sock = NULL;
     }
-
-    CHECK(!list_is_empty(&sock->accept_queue));
-    new_sock = list_first_entry(&sock->accept_queue, struct tcp_socket, conn_queue);
-    list_remove(&new_sock->conn_queue);
-    sock->socket_lock.unlock();
+    __unlock_sock(&sock->socket_lock, sock);
     return new_sock;
 }
 
