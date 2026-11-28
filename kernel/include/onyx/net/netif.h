@@ -77,7 +77,7 @@ struct if_inet6_addr
 
 #endif
 
-#define INET6_ADDR_DEFINED_MASK (INET6_ADDR_LOCAL | INET6_ADDR_GLOBAL)
+#define INET6_ADDR_DEFINED_MASK (INET6_ADDR_LOCAL | INET6_ADDR_GLOBAL | INET6_ADDR_HOST)
 
 void net_link_status_notify(struct work_struct *work);
 

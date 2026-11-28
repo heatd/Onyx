@@ -629,6 +629,8 @@ static int dump_v6_addr(struct packetbuf *pbf, struct netif *iff, pid_t pid, u32
         msg->ifa_scope = 2;
     else if (addr->flags & INET6_ADDR_GLOBAL)
         msg->ifa_scope = 0xe;
+    else if (addr->flags & INET6_ADDR_HOST)
+        msg->ifa_scope = RT_SCOPE_HOST;
 
     msg->ifa_prefixlen = addr->prefix_len;
     msg->ifa_index = iff->if_id;
