@@ -446,7 +446,8 @@ static inline void sock_discharge_snd_bytes(struct socket *sock, unsigned int by
         queued = cmpxchg_relaxed(&sock->sk_send_queued, expected, new_space);
     } while (queued != expected);
 
-    sock->sock_ops->write_space(sock);
+    if (likely(sock->sock_ops->write_space))
+        sock->sock_ops->write_space(sock);
 }
 
 static inline void sock_discharge_pbf(struct socket *sock, struct packetbuf *pbf)
