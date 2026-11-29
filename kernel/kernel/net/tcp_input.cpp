@@ -400,6 +400,8 @@ static int tcp_parse_synack_options(struct tcp_synack_options *opts, struct pack
                 data16 = (u16 *) data;
                 opts->has_mss = 1;
                 opts->mss = ntohs(*data16);
+                if (opts->mss < TCP_MIN_MSS)
+                    return TCP_DROP_BAD_PACKET;
                 break;
         }
     }

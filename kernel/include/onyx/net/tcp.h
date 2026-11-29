@@ -92,6 +92,10 @@ struct tcp_header
 #define TCP_OPTION_SACK           (5)
 #define TCP_OPTION_TIMESTAMP      (8)
 
+/* Taken from Linux semi-arbitrarily, bottoms down to (MAX_IPV4_HEADER_SIZE + MAX_TCP_HEADER_SIZE +
+ * MIN_IP_FRAG) - (MIN_IPV4_HEADER_SIZE - MIN_TCP_HEADER_SIZE). */
+#define TCP_MIN_MSS 88U
+
 #define TCP_GET_DATA_OFF(off) (off >> TCP_DATA_OFFSET_SHIFT)
 
 #ifdef __cplusplus
