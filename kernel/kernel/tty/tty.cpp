@@ -222,6 +222,10 @@ static void tty_ldisc_input(struct work_struct *work)
         c = *(tty_buf_ptr(buf) + (rpos & TTYBUF_MASK));
         if (tty->ldisc->ops->receive_input(c, tty))
             break;
+        /* If we're not echoing, there's a good chance there's some secret here. We might want to
+         * erase this. */
+        if (!TTY_LFLAG(tty, ECHO))
+            *((volatile char *) tty_buf_ptr(buf) + (rpos & TTYBUF_MASK)) = 0;
         rpos++;
     }
     rw_unlock_read(&tty->termio_lock);
@@ -474,6 +478,17 @@ void tty_finish_read(struct tty *tty)
         tty->ops->finish_read(tty);
 }
 
+void tty_drop_input(struct tty *tty, size_t n)
+{
+    unsigned int old_pos = tty->input_buf_pos, newpos;
+
+    tty->input_buf_pos -= n;
+    newpos = tty->input_buf_pos;
+    memmove(tty->input_buf, tty->input_buf + n, newpos);
+    if (!TTY_LFLAG(tty, ECHO))
+        memset_explicit(tty->input_buf + newpos, 0, old_pos - newpos);
+}
+
 ssize_t tty_consume_input(void *ubuf, size_t len, size_t buflen, struct tty *tty)
 {
     bool consuming_from_eof = tty->input_buf[buflen - 1] == TTY_CC(tty, VEOF);
@@ -496,9 +511,7 @@ ssize_t tty_consume_input(void *ubuf, size_t len, size_t buflen, struct tty *tty
         to_remove_from_buf++;
     }
 
-    tty->input_buf_pos -= to_remove_from_buf;
-    memcpy(tty->input_buf, tty->input_buf + to_remove_from_buf,
-           sizeof(tty->input_buf) - to_remove_from_buf);
+    tty_drop_input(tty, to_remove_from_buf);
     tty_finish_read(tty);
     return to_read;
 }
@@ -523,9 +536,7 @@ ssize_t tty_consume_input_iter(iovec_iter *iter, size_t buflen, struct tty *tty)
         to_remove_from_buf++;
     }
 
-    tty->input_buf_pos -= to_remove_from_buf;
-    memcpy(tty->input_buf, tty->input_buf + to_remove_from_buf,
-           sizeof(tty->input_buf) - to_remove_from_buf);
+    tty_drop_input(tty, to_remove_from_buf);
     tty_finish_read(tty);
     return copied;
 }
@@ -569,9 +580,7 @@ ssize_t ttydevfs_read_iter(file *filp, size_t offset, iovec_iter *iter, unsigned
 void tty_flush_input(struct tty *tty)
 {
     mutex_lock(&tty->input_lock);
-
-    tty->input_buf_pos = 0;
-
+    tty_drop_input(tty, tty->input_buf_pos);
     mutex_unlock(&tty->input_lock);
 }
 
