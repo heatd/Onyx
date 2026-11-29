@@ -51,7 +51,9 @@ static void tty_kill_fg(struct tty *tty, int sig, unsigned int flags, siginfo_t 
 
 void n_tty_receive_control_input(struct tty_echo_args *args, char c, struct tty *tty)
 {
-    if (c == TTY_CC(tty, VERASE))
+    bool intr, susp, quit;
+
+    if (TTY_LFLAG(tty, ICANON) && c == TTY_CC(tty, VERASE))
     {
         if (tty->input_buf_pos <= 0)
         {
@@ -84,14 +86,9 @@ void n_tty_receive_control_input(struct tty_echo_args *args, char c, struct tty 
         return;
     }
 
-    if (c == TTY_CC(tty, VINTR))
-        tty_kill_fg(tty, SIGINT, 0, nullptr);
-
-    if (c == TTY_CC(tty, VSUSP))
-        tty_kill_fg(tty, SIGTSTP, 0, nullptr);
-
-    if (c == TTY_CC(tty, VQUIT))
-        tty_kill_fg(tty, SIGQUIT, 0, nullptr);
+    intr = c == TTY_CC(tty, VINTR);
+    quit = c == TTY_CC(tty, VQUIT);
+    susp = c == TTY_CC(tty, VSUSP);
 
     if (TTY_LFLAG(tty, ECHOCTL) && should_print_special(c))
     {
@@ -102,11 +99,26 @@ void n_tty_receive_control_input(struct tty_echo_args *args, char c, struct tty 
         args->ctl_echo_setup = true;
     }
 
+    if (TTY_LFLAG(tty, ISIG))
+    {
+        if (intr)
+            tty_kill_fg(tty, SIGINT, 0, nullptr);
+        else if (susp)
+            tty_kill_fg(tty, SIGTSTP, 0, nullptr);
+        else if (quit)
+            tty_kill_fg(tty, SIGQUIT, 0, nullptr);
+        if (intr || susp || quit)
+        {
+            if (!TTY_LFLAG(tty, NOFLSH))
+                tty_drop_input(tty, tty->input_buf_pos);
+            return;
+        }
+    }
+
     if (c == TTY_CC(tty, VEOF))
         args->do_not_print = true;
 
-    if (c != TTY_CC(tty, VINTR) && c != TTY_CC(tty, VKILL) && c != TTY_CC(tty, VQUIT) &&
-        c != TTY_CC(tty, VSUSP))
+    if (!TTY_LFLAG(tty, ICANON) || c != TTY_CC(tty, VKILL))
         tty->input_buf[tty->input_buf_pos++] = c;
 }
 
@@ -133,7 +145,7 @@ static ssize_t n_tty_receive_input(char c, struct tty *tty)
         return -ENOSPC;
     }
 
-    if (iscntrl(c) && TTY_LFLAG(tty, ICANON))
+    if (iscntrl(c))
         n_tty_receive_control_input(&args, c, tty);
     else
     {
