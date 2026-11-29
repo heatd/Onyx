@@ -47,7 +47,7 @@ static inline void refcount_inc(refcount_t *r)
 
 static inline bool refcount_dec_and_test(refcount_t *r)
 {
-    return !__atomic_sub_fetch(&r->refs, 1, __ATOMIC_RELAXED);
+    return !__atomic_sub_fetch(&r->refs, 1, __ATOMIC_RELEASE);
 }
 
 static inline bool refcount_inc_not_zero(refcount_t *r)
