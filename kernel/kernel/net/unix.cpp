@@ -1041,7 +1041,7 @@ static int unix_pbf_init(packetbuf *pbf, const struct kernel_msghdr *msg)
     return 0;
 }
 
-static void unix_pbf_free(packetbuf *pbf)
+void unix_pbf_free(packetbuf *pbf)
 {
     /* Destroy and free things we need to free */
     struct unix_pbf_info *info = pbf_to_unix(pbf);

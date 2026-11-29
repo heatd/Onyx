@@ -120,6 +120,11 @@ struct packetbuf
     union {
 #ifdef __cplusplus
         inet_route route;
+        static_assert(sizeof(inet_route) == 88, "C inet_route padding relies on this fixed value.");
+        static_assert(alignof(inet_route) == 8,
+                      "C inet_route alignment relies on this fixed value.");
+#else
+        char __inet_route[88] __aligned(8);
 #endif
         char proto_space[PACKETBUF_PROTO_SPACE];
     };
@@ -139,9 +144,8 @@ struct packetbuf
     packetbuf()
         : refcount{1}, page_vec{}, phy_header{}, link_header{}, net_header{}, transport_header{},
           data{}, tail{}, end{}, buffer_start{}, csum_offset{NULL}, csum_start{NULL},
-          header_length{}, gso_size{}, gso_flags{}, needs_csum{0}, zero_copy{0}, domain{0}
+          header_length{}, gso_size{}, gso_flags{}, needs_csum{0}, zero_copy{0}, domain{0}, route{}
     {
-        route = {};
         sock = NULL;
         dtor = NULL;
         nr_vecs = 0;

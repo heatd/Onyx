@@ -1040,6 +1040,7 @@ void tcp_kill_connreq(struct tcp_connreq *tc)
     timer_cancel_try(&tc->retransmit_timer);
     if (tc->tc_syndata)
         pbf_put_ref(tc->tc_syndata);
+    tc->tc_route.~inet_route();
     kfree_rcu(tc, tc_rcu_head);
 }
 
