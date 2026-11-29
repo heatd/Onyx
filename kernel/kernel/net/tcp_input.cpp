@@ -469,7 +469,9 @@ static int tcp_input_syn_sent(struct tcp_socket *sock, struct packetbuf *pbf)
 reset:
     if (hdr->rst)
     {
-        tcp_reset(sock);
+        /* If the ACK was acceptable (we checked above), reset. Otherwise, just drop the segment. */
+        if (hdr->ack)
+            tcp_reset(sock);
         return 0;
     }
 
