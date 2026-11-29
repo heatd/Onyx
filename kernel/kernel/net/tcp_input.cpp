@@ -1227,6 +1227,18 @@ static int tcp_input_listen(struct tcp_socket *sock, struct packetbuf *pbf)
     return err;
 }
 
+static void tcp_forget_child(struct tcp_socket *sock)
+{
+    sock_get(sock);
+    hybrid_lock_bh(&sock->socket_lock);
+    sock->dead = true;
+    if (sock->state != TCP_STATE_CLOSED)
+        tcp_send_active_reset(sock, GFP_ATOMIC);
+    tcp_done_error(sock, ESTALE);
+    hybrid_unlock_bh(&sock->socket_lock);
+    sock_put(sock);
+}
+
 static int tcp_input_conn(struct tcp_connreq *conn, struct packetbuf *pbf)
 {
     struct tcp_socket *sock, *parent;
@@ -1341,10 +1353,8 @@ static int tcp_input_conn(struct tcp_connreq *conn, struct packetbuf *pbf)
     if (!parent)
     {
         /* Stale :/ Send a RST and bail. */
-        tcp_send_active_reset(sock, GFP_ATOMIC);
-        tcp_set_state(sock, TCP_STATE_CLOSED);
         rcu_read_unlock();
-        sock->unref();
+        tcp_forget_child(sock);
         return 0;
     }
 
