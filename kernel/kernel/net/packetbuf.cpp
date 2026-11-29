@@ -136,6 +136,8 @@ void *packetbuf::put(unsigned int size)
     return pbf_put(this, size);
 }
 
+void unix_pbf_free(packetbuf *pbf);
+
 /**
  * @brief Destroy the packetbuf object and free the backing pages.s
  *
@@ -144,6 +146,13 @@ packetbuf::~packetbuf()
 {
     if (dtor)
         dtor(this);
+
+    if (dtor != unix_pbf_free)
+    {
+        /* What the fuck??? Why do I have to do this? WHY. WHYYYYY. */
+        route.~inet_route();
+    }
+
     for (auto &v : page_vec)
     {
         if (v.page)
