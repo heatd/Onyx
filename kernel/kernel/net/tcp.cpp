@@ -624,7 +624,6 @@ int tcp_start_connection(struct tcp_socket *sock, int flags)
     }
 
     pbf_reserve_headers(pbf, MAX_TCP_HEADER_LENGTH);
-    pbf->tpi.seq = sock->snd_next++;
     pbf->tpi.seq_len = 1;
     pbf->tpi.ack = pbf->tpi.fin = pbf->tpi.rst = 0;
     pbf->tpi.syn = 1;
