@@ -112,6 +112,8 @@ uint16_t tcp_calculate_checksum(const tcp_header *header, uint16_t len, struct p
 static struct slab_cache *tcp_cache;
 extern const struct socket_ops tcp_ops;
 
+static void tcp_out_timeout(clockevent *ev);
+
 static void tcp_init_sock(struct tcp_socket *sock)
 {
     sock->proto_info = &tcp_proto;
@@ -139,6 +141,9 @@ static void tcp_init_sock(struct tcp_socket *sock)
     /* Default the send buf to 4MiB, and the rcv buf to 16MiB */
     sock->sk_sndbuf = 0x400000;
     sock->sk_rcvbuf = 0x1000000;
+
+    clockevent_init(&sock->retransmit_timer, tcp_out_timeout, 0);
+    sock->retransmit_timer.priv = sock;
 }
 
 static __init void tcp_init()
@@ -439,14 +444,26 @@ static void tcp_start_retransmit_timer(struct tcp_socket *sock, hrtime_t timeout
 static void tcp_retransmit_segments(struct tcp_socket *sock)
 {
     struct packetbuf *pbf;
+
+    if (!sock->retrans_active || sock->state == TCP_STATE_CLOSED)
+        return;
+
+    /* Fired too soon (rather, delayed), either because of lock contention, or some other reason.
+     * Just mod the timer to the correct deadline and keep going. */
+    if (READ_ONCE(sock->retransmit_timer.deadline) > clocksource_get_time())
+    {
+        if (!timer_mod(&sock->retransmit_timer, READ_ONCE(sock->retransmit_timer.deadline)))
+            sock_get(sock);
+        return;
+    }
+
     if (sock->retransmit_try == tcp_retransmission_max)
     {
         /* Send a RST and give up */
         // if (ESTABLISHED (or later??))
         // send_reset();
-        tcp_set_state(sock, TCP_STATE_CLOSE_WAIT);
-        wait_queue_wake_all(&sock->rx_wq);
         sock->retrans_active = false;
+        tcp_done_error(sock, ETIMEDOUT);
         return;
     }
 
@@ -478,6 +495,7 @@ static void tcp_do_retransmit(struct tcp_socket *sock)
     else
         tcp_retransmit_segments(sock);
     sock->socket_lock.unlock_bh();
+    sock_put(sock);
 }
 
 static void tcp_out_timeout(clockevent *ev)
@@ -488,10 +506,8 @@ static void tcp_out_timeout(clockevent *ev)
 
 void tcp_start_retransmit_timer(struct tcp_socket *sock, hrtime_t timeout)
 {
-    clockevent_init(&sock->retransmit_timer, tcp_out_timeout, 0);
-    sock->retransmit_timer.deadline = clocksource_get_time() + timeout;
-    sock->retransmit_timer.priv = sock;
-    timer_queue_clockevent(&sock->retransmit_timer);
+    if (!timer_mod(&sock->retransmit_timer, clocksource_get_time() + timeout))
+        sock_get(sock);
 }
 
 void tcp_start_retransmit(struct tcp_socket *sock)
@@ -504,21 +520,24 @@ void tcp_start_retransmit(struct tcp_socket *sock)
     sock->retrans_active = true;
 }
 
+static void tcp_cancel_timer(struct tcp_socket *sock)
+{
+    if (timer_del(&sock->retransmit_timer))
+        sock_put(sock);
+}
+
 void tcp_stop_retransmit(struct tcp_socket *sock)
 {
     sock->retransmit_try = 0;
     if (sock->retrans_active)
-        timer_cancel_event(&sock->retransmit_timer);
+        tcp_cancel_timer(sock);
     sock->retrans_active = false;
     sock->retrans_pending = 0;
 }
 
 static void tcp_stop_timers(struct tcp_socket *sock)
 {
-    /* We can be inside the timer handler itself (see TIME_WAIT handling). It has a hack to stop us
-     * from canceling ourselves and deadlocking. */
-    if (READ_ONCE(sock->retransmit_timer.timer))
-        timer_cancel_event(&sock->retransmit_timer);
+    tcp_cancel_timer(sock);
 }
 
 static bool tcp_snd_wnd_check(struct tcp_socket *tp, struct packetbuf *pbf)
@@ -702,6 +721,8 @@ static void tcp_handle_backlog(struct socket *sock_)
 
     if (sock->proto_needs_work)
     {
+        if (sock->state == TCP_STATE_CLOSED)
+            goto skip;
         if (sock->retrans_pending)
         {
             tcp_retransmit_segments(sock);
@@ -716,7 +737,7 @@ static void tcp_handle_backlog(struct socket *sock_)
 
         if (sock->sack_needs_send)
             tcp_send_ack(sock);
-
+    skip:
         sock->proto_needs_work = false;
     }
 }
@@ -1302,8 +1323,9 @@ static void tcp_destroy_sock(struct tcp_socket *sock)
         pbf_free(pbf);
     }
 
-    WARN_ON(clockevent_active(&sock->retransmit_timer));
-
+    /* ~tcp_socket() will attempt to synchronously cancel the retransmit timer (through the
+     * destructor). Don't let it do that! */
+    clockevent_kill(&sock->retransmit_timer);
     WARN_ON(sock->sk_send_queued > 0);
     if (WARN_ON(sock->sk_rmem > 0))
         pr_warn("tcp: socket with leftover sk_rmem %u\n", sock->sk_rmem);
@@ -1316,6 +1338,9 @@ void tcp_done(struct tcp_socket *sock)
 {
     tcp_set_state(sock, TCP_STATE_CLOSED);
     sock->shutdown_state = SHUTDOWN_RDWR;
+    /* Shut up any remaining bits of TCP logic from running backlog. */
+    tcp_stop_retransmit(sock);
+    sock->retrans_pending = sock->delack_pending = sock->sack_needs_send = 0;
     if (sock->dead)
         tcp_destroy_sock(sock);
 }
@@ -1355,11 +1380,18 @@ static void tcp_close(struct socket *sock_)
     }
 
     sock->shutdown_state = SHUTDOWN_RDWR;
+    /* Flush out any pending backlog before destroying the socket. We take the BH socket lock to
+     * avoid concurrency issues with TIME_WAIT. */
+    hybrid_lock_bh(&sock->socket_lock);
+    if (sock_needs_work(sock))
+        sock_do_post_work(sock);
     sock->dead = true;
-    sock->socket_lock.unlock_sock(sock_);
-
+    sock_get(sock);
     if (sock->state == TCP_STATE_CLOSED)
         tcp_destroy_sock(sock);
+    hybrid_unlock_bh(&sock->socket_lock);
+    sock->socket_lock.unlock_sock(sock_);
+    sock_put(sock);
 }
 
 static int tcp_listen(struct socket *sock_)
@@ -1673,12 +1705,11 @@ void tcp_set_state(struct tcp_socket *sock, enum tcp_state state)
 static void tcp_do_time_wait_close(struct clockevent *ce)
 {
     struct tcp_socket *sock = (struct tcp_socket *) ce->priv;
-    sock->ref();
     sock->socket_lock.lock_bh();
-    clockevent_kill(&sock->retransmit_timer);
-    tcp_done(sock);
+    if (sock->state == TCP_STATE_TIME_WAIT)
+        tcp_done(sock);
     sock->socket_lock.unlock_bh();
-    sock->unref();
+    sock_put(sock);
 }
 
 void tcp_time_wait(struct tcp_socket *sock)
@@ -1692,6 +1723,7 @@ void tcp_time_wait(struct tcp_socket *sock)
     sock->retransmit_timer.deadline = clocksource_get_time() + TCP_MSL * NS_PER_SEC;
     sock->retransmit_timer.priv = sock;
     timer_queue_clockevent(&sock->retransmit_timer);
+    sock_get(sock);
 }
 
 static void tcp_set_nodelay(struct tcp_socket *sock, int val)

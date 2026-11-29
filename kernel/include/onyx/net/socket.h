@@ -254,6 +254,20 @@ struct socket
 #endif
 };
 
+static inline void sock_get(struct socket *sock)
+{
+    refcount_inc(&sock->refs);
+}
+
+static inline void sock_put(struct socket *sock)
+{
+    if (refcount_dec_and_test(&sock->refs))
+    {
+        sock->sock_ops->destroy(sock);
+        kfree(sock);
+    }
+}
+
 #define SOL_ICMP   800
 #define SOL_TCP    6
 #define SOL_UDP    21
