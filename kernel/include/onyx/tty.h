@@ -128,6 +128,7 @@ void tty_scroll();
 void tty_put_entry_at(char c, uint32_t color, size_t column, size_t row);
 void tty_received_character(struct tty *tty, char c);
 void tty_received_characters(struct tty *tty, char *c);
+void tty_drop_input(struct tty *tty, size_t n);
 void tty_create_dev();
 
 /**
