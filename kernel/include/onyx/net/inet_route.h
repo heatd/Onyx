@@ -69,6 +69,11 @@ struct inet_route
             neigh_put(dst_hw);
     }
 
+    bool has_neigh() const
+    {
+        return !IS_ERR_OR_NULL(dst_hw);
+    }
+
     inet_route &operator=(const inet_route &rhs)
     {
         if (&rhs == this)
@@ -79,6 +84,8 @@ struct inet_route
         this->gateway_addr = rhs.gateway_addr;
         this->nif = rhs.nif;
         this->flags = rhs.flags;
+        if (has_neigh())
+            neigh_put(this->dst_hw);
         this->dst_hw = rhs.dst_hw;
         if (rhs.dst_hw)
             neigh_get(rhs.dst_hw);
@@ -87,6 +94,7 @@ struct inet_route
 
     inet_route(const inet_route &rhs)
     {
+        this->dst_hw = nullptr;
         *this = rhs;
     }
 
@@ -100,6 +108,8 @@ struct inet_route
         this->gateway_addr = rhs.gateway_addr;
         this->nif = rhs.nif;
         this->flags = rhs.flags;
+        if (has_neigh())
+            neigh_put(this->dst_hw);
         this->dst_hw = rhs.dst_hw;
         rhs.dst_hw = nullptr;
         return *this;
@@ -107,6 +117,7 @@ struct inet_route
 
     inet_route(inet_route &&rhs)
     {
+        this->dst_hw = nullptr;
         *this = cul::move(rhs);
     }
 };
