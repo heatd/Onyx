@@ -122,6 +122,7 @@ static void tcp_init_sock(struct tcp_socket *sock)
     sock->rcv_wnd_shift = 0;
     sock->snd_wnd_shift = 0;
     sock->retrans_active = false;
+    sock->nagle_enabled = true;
     sock->retransmit_try = 0;
     sock->mss = 0;
     sock->rcv_wnd = sock->snd_wnd = 0;
