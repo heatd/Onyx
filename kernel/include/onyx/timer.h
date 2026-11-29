@@ -39,7 +39,9 @@ void timer_cancel_event(struct clockevent *ev);
  * @return false if running
  */
 bool timer_cancel_try(struct clockevent *ev);
-void timer_mod(struct clockevent *ev, hrtime_t future);
+bool timer_mod(struct clockevent *ev, hrtime_t future);
+bool timer_del(struct clockevent *ev);
+
 struct clockevent
 {
     hrtime_t deadline;

@@ -199,12 +199,13 @@ static struct timer *lock_timer(struct clockevent *ev, unsigned long *cpu_flags)
     return timer;
 }
 
-static struct timer *timer_cancel_event_try(struct clockevent *ev)
+static struct timer *timer_cancel_event_try(struct clockevent *ev, bool *dequeued)
 {
     struct timer *timer, *ret;
     unsigned long cpu_flags;
     bool running;
 
+    *dequeued = false;
     timer = lock_timer(ev, &cpu_flags);
     if (!timer)
         return NULL;
@@ -218,6 +219,7 @@ static struct timer *timer_cancel_event_try(struct clockevent *ev)
          * will miss this. */
         if (!running)
             ev->timer = NULL;
+        *dequeued = true;
     }
 
     /* Running? Lets spin on this */
@@ -241,19 +243,28 @@ static void timer_spin_pending(struct timer *timer, struct clockevent *ev)
  */
 bool timer_cancel_try(struct clockevent *ev)
 {
-    return timer_cancel_event_try(ev) == nullptr;
+    bool dequeued;
+    return timer_cancel_event_try(ev, &dequeued) == nullptr;
+}
+
+bool timer_del(struct clockevent *ev)
+{
+    bool dequeued;
+    timer_cancel_event_try(ev, &dequeued);
+    return dequeued;
 }
 
 void timer_cancel_event(struct clockevent *ev)
 {
     struct timer *timer;
+    bool dequeued;
 
     lock_map_acquire(&ev->dep_map);
     lock_map_release(&ev->dep_map);
 
     do
     {
-        timer = timer_cancel_event_try(ev);
+        timer = timer_cancel_event_try(ev, &dequeued);
         if (timer)
             timer_spin_pending(timer, ev);
     } while (timer);
@@ -278,10 +289,11 @@ static struct timer *lock_timer_mod(struct clockevent *ev, unsigned long *cpu_fl
     return timer;
 }
 
-void timer_mod(struct clockevent *ev, hrtime_t future)
+bool timer_mod(struct clockevent *ev, hrtime_t future)
 {
-    struct timer *timer;
     unsigned long cpu_flags;
+    struct timer *timer;
+    bool ret;
 
     timer = lock_timer_mod(ev, &cpu_flags);
 
@@ -297,6 +309,7 @@ void timer_mod(struct clockevent *ev, hrtime_t future)
             timer->next_event = future;
             timer->set_oneshot(future);
         }
+        ret = true;
     }
     else
     {
@@ -305,9 +318,11 @@ void timer_mod(struct clockevent *ev, hrtime_t future)
          * consequences). */
         ev->deadline = future;
         __timer_queue_clockevent(ev, timer);
+        ret = false;
     }
 
     spin_unlock_irqrestore(&timer->event_list_lock, cpu_flags);
+    return ret;
 }
 
 #ifdef CONFIG_LOCKDEP
