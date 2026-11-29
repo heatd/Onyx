@@ -1079,7 +1079,7 @@ bool inet_proto_family::add_socket(inet_socket *sock)
 {
     auto proto_info = sock->proto_info;
     auto sock_table = proto_info->get_socket_table();
-    return sock_table->add_socket(sock, ADD_SOCKET_UNLOCKED);
+    return sock_table->add_socket(sock, 0);
 }
 
 int ip_finish_output(struct neighbour *neigh, struct packetbuf *pbf, struct netif *nif)
