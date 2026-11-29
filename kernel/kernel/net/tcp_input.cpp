@@ -418,7 +418,7 @@ static int tcp_input_syn_sent(struct tcp_socket *sock, struct packetbuf *pbf)
            If SEG.ACK =< ISS or SEG.ACK > SND.NXT, send a reset (unless the RST bit is set, if so
            drop the segment and return) - RFC9293
            */
-        if (!after(hdr->ack_number, sock->snd_una) || before(hdr->ack_number, sock->snd_next))
+        if (!after(hdr->ack_number, sock->snd_una) || after(hdr->ack_number, sock->snd_next))
         {
             if (!hdr->rst)
                 __tcp_send_rst(pbf, hdr->ack_number, 0, 0);
