@@ -1519,7 +1519,8 @@ int tcp_input(struct tcp_socket *sock, struct packetbuf *pbf)
             /* Move it to CLOSED by virtue of tcp_done() and return. The socket
              * should not be destroyed right now, only after the unlock.
              */
-            tcp_done(sock);
+            if (sock->snd_una == sock->snd_next && list_is_empty(&sock->output_queue))
+                tcp_done(sock);
             return 0;
         }
     }
