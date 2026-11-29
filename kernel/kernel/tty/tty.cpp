@@ -361,7 +361,7 @@ ssize_t __tty_has_input_available(struct tty *tty)
         if (is_canonical && tty->input_buf[i] == '\n')
             return i + 1;
 
-        if (tty->input_buf[i] == TTY_CC(tty, VEOF))
+        if (TTY_LFLAG(tty, ICANON) && tty->input_buf[i] == TTY_CC(tty, VEOF))
         {
             /* EOF, return here */
             return i + 1;
@@ -491,7 +491,8 @@ void tty_drop_input(struct tty *tty, size_t n)
 
 ssize_t tty_consume_input(void *ubuf, size_t len, size_t buflen, struct tty *tty)
 {
-    bool consuming_from_eof = tty->input_buf[buflen - 1] == TTY_CC(tty, VEOF);
+    bool consuming_from_eof =
+        TTY_LFLAG(tty, ICANON) && tty->input_buf[buflen - 1] == TTY_CC(tty, VEOF);
 
     if (consuming_from_eof)
         buflen--;
@@ -518,7 +519,8 @@ ssize_t tty_consume_input(void *ubuf, size_t len, size_t buflen, struct tty *tty
 
 ssize_t tty_consume_input_iter(iovec_iter *iter, size_t buflen, struct tty *tty)
 {
-    bool consuming_from_eof = tty->input_buf[buflen - 1] == TTY_CC(tty, VEOF);
+    bool consuming_from_eof =
+        TTY_LFLAG(tty, ICANON) && tty->input_buf[buflen - 1] == TTY_CC(tty, VEOF);
 
     if (consuming_from_eof)
         buflen--;
