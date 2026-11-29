@@ -783,6 +783,8 @@ short tcp_poll(struct socket *sock_, void *poll_file, short events)
     {
         if (!(sock->shutdown_state & SHUTDOWN_WR) && sock_may_write(sock))
             avail_events |= POLLOUT;
+        else
+            poll_wait_helper(poll_file, &sock->rx_wq);
     }
 
     if (events & POLLIN)
