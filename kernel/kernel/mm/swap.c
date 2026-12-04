@@ -343,7 +343,7 @@ static int do_swapon(struct file *swapfile, int flags)
     err = swap_setup_map(swp);
     if (err < 0)
         goto out_err;
-    swp->swap_space = vmo_create(swp->nr_pages + swp->swap_off, swp);
+    swp->swap_space = vmo_create((swp->nr_pages + swp->swap_off) << PAGE_SHIFT, swp);
     if (!swp->swap_space)
         goto out_err;
     swp->swap_space->ops = &swap_ops;
