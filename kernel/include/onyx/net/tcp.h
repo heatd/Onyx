@@ -96,6 +96,8 @@ struct tcp_header
  * MIN_IP_FRAG) - (MIN_IPV4_HEADER_SIZE - MIN_TCP_HEADER_SIZE). */
 #define TCP_MIN_MSS 88U
 
+#define TCP_MSL 120
+
 #define TCP_GET_DATA_OFF(off) (off >> TCP_DATA_OFFSET_SHIFT)
 
 #ifdef __cplusplus
@@ -198,6 +200,13 @@ struct tcp_socket : public inet_socket
     /* Slow-side threshold. Controls whether we are in slow start or congestion avoidance. */
     u32 ssthresh;
 
+    /* snd_next at the time of congestion (Loss). */
+    u32 high_seq;
+    /* highest seq sent during retransmission. further retransmission attempts will not attempt to
+     * transmit below this. */
+    u32 rtx_next;
+    u32 ca_state;
+
     /* Segment sequence number used for last window update */
     u32 snd_wl1;
     /* Segment ack number used for last window update */
@@ -218,6 +227,7 @@ struct tcp_socket : public inet_socket
     struct clockevent delack_timer;
     struct list_head output_queue;
     struct list_head on_wire_queue;
+    unsigned int nr_on_wire;
     struct list_head read_queue;
 
     struct bst_root out_of_order_tree;
@@ -281,6 +291,8 @@ extern const inet_proto tcp_proto;
 bool validate_tcp_packet(const tcp_header *header, size_t size);
 int tcp_input(struct tcp_socket *sock, struct packetbuf *pbf);
 void tcp_stop_retransmit(struct tcp_socket *sock);
+void tcp_kickoff_transmit(struct tcp_socket *sock);
+void tcp_rtx_handle_ack(struct tcp_socket *sock);
 
 /*
  * The next routines deal with comparing 32 bit unsigned ints

@@ -13,6 +13,8 @@
 #include <onyx/rculist.h>
 #include <onyx/rcupdate.h>
 
+#include <uapi/tcp.h>
+
 /**
  * tcp_connreq locking/usage rules:
  * Each TCP connreq has 3 locks attached to it:
@@ -209,7 +211,7 @@ static u32 tcp_do_slow_start(struct tcp_socket *tp, u32 acked)
     new_cwnd = min(tp->snd_cwnd + acked, tp->ssthresh);
     acked -= (new_cwnd - tp->snd_cwnd);
     tp->snd_cwnd = new_cwnd;
-    return new_cwnd;
+    return acked;
 }
 
 static void tcp_do_cong_avoid(struct tcp_socket *tp, u32 acked)
@@ -232,9 +234,7 @@ static void tcp_cong_control_ack(struct tcp_socket *tp, u32 acked)
     tcp_do_cong_avoid(tp, acked);
 }
 
-static void tcp_fast_retransmit(struct tcp_socket *tp)
-{
-}
+void tcp_fast_retransmit(struct tcp_socket *tp);
 
 static int tcp_ack(struct tcp_socket *sock, struct packetbuf *pbuf, struct tcp_header *tcphdr)
 {
@@ -277,8 +277,19 @@ static int tcp_ack(struct tcp_socket *sock, struct packetbuf *pbuf, struct tcp_h
             sock->snd_una == ack && sock->snd_wnd == old_win)
         {
             sock->dupacks++;
-            if (sock->dupacks == 3)
-                tcp_fast_retransmit(sock);
+            switch (sock->ca_state)
+            {
+                case TCP_CA_Open: {
+                    if (sock->dupacks == 3 && after(ack, sock->high_seq))
+                        tcp_fast_retransmit(sock);
+                    break;
+                }
+                case TCP_CA_Recovery: {
+                    /* For each additional duplicate ACK, cwnd must be incremented by SMSS */
+                    sock->snd_cwnd++;
+                    break;
+                }
+            }
         }
 
         err = TCP_DROP_ACK_DUP;
@@ -316,6 +327,7 @@ static int tcp_ack(struct tcp_socket *sock, struct packetbuf *pbuf, struct tcp_h
         else
         {
             list_remove(&pbf->list_node);
+            sock->nr_on_wire--;
             pbf_put_ref(pbf);
             acked++;
         }
@@ -325,11 +337,37 @@ static int tcp_ack(struct tcp_socket *sock, struct packetbuf *pbuf, struct tcp_h
     sock->dupacks = 0;
     neigh_confirm_input(sock->route_cache.dst_hw);
 
-    if (list_is_empty(&sock->on_wire_queue))
-        tcp_stop_retransmit(sock);
-
     tcp_cong_control_ack(sock, acked);
+    switch (sock->ca_state)
+    {
+        case TCP_CA_Recovery: {
+            /* When the next ACK arrives that acknowledges previously unacknowledged data, a TCP
+             * must set cwnd to ssthresh ("deflating" the window). */
+            if (!before(sock->snd_una, sock->high_seq))
+            {
+                sock->snd_cwnd = sock->ssthresh;
+                sock->ca_state = TCP_CA_Open;
+            }
+            break;
+        }
+        case TCP_CA_Loss: {
+            /* Did we have everything we wanted to send ACKed? If so, go back to Open. */
+            if (!before(sock->snd_una, sock->high_seq))
+                sock->ca_state = TCP_CA_Open;
+            if (after(sock->snd_una, sock->rtx_next))
+                sock->rtx_next = sock->snd_una;
+            if (acked > 0 && sock->nr_on_wire > 0)
+            {
+                /* We had a full ACK. Kick off transmission */
+                tcp_kickoff_transmit(sock);
+            }
+            break;
+        }
+    }
+    tcp_rtx_handle_ack(sock);
 out:
+    /* cwnd might have grown, attempt output. */
+    attempt_output |= (sock->snd_cwnd > sock->nr_on_wire);
     if (attempt_output)
         tcp_output(sock);
     return err;
@@ -1345,7 +1383,7 @@ static int tcp_input_conn(struct tcp_connreq *conn, struct packetbuf *pbf)
     sock->rcv_mss = conn->tc_domain == AF_INET ? 536 : 1220;
     sock->send_mss = conn->tc_our_mss;
     sock->rcv_next = sock->rcv_wup = conn->tc_rcv_nxt;
-    sock->snd_una = conn->tc_iss;
+    sock->snd_una = sock->high_seq = conn->tc_iss;
     sock->snd_next = sock->snd_una + 1;
     sock->sk_rcvbuf = parent->sk_rcvbuf;
     sock->sk_sndbuf = parent->sk_sndbuf;

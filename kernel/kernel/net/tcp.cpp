@@ -130,6 +130,10 @@ static void tcp_init_sock(struct tcp_socket *sock)
     sock->state = TCP_STATE_CLOSED;
     INIT_LIST_HEAD(&sock->output_queue);
     INIT_LIST_HEAD(&sock->on_wire_queue);
+    sock->nr_on_wire = 0;
+    sock->ca_state = TCP_CA_Open;
+    sock->high_seq = 0;
+    sock->rtx_next = 0;
     INIT_LIST_HEAD(&sock->read_queue);
     sock->snd_wl1 = sock->snd_wl2 = 0;
     bst_root_initialize(&sock->out_of_order_tree);
@@ -467,8 +471,36 @@ static void tcp_enter_loss(struct tcp_socket *tp)
      *
      * For interoperability with most systems (aka Linux), we'll just use cwnd.
      */
-    tp->ssthresh = cul::max(tp->snd_cwnd / 2, 2U);
+
+    /* "On the other hand, when a TCP sender detects segment loss using the retransmission timer and
+     * the given segment has already been retransmitted by way of the retransmission timer at least
+     * once, the value of ssthresh is held constant." -- RFC5681
+     * So only cut down ssthresh once per retransmit.
+     */
+    if (tp->retransmit_try == 0)
+        tp->ssthresh = cul::max(tp->snd_cwnd / 2, 2U);
     tp->snd_cwnd = 1;
+    tp->ca_state = TCP_CA_Loss;
+    tp->high_seq = tp->snd_next;
+}
+
+void tcp_fast_retransmit(struct tcp_socket *tp)
+{
+    struct packetbuf *pbf =
+        list_first_entry_or_null(&tp->on_wire_queue, struct packetbuf, list_node);
+    if (!pbf)
+        return;
+
+    /* TCP must set ssthresh to no more than the value given in (4) (tcp_enter_loss()) */
+    tp->ssthresh = cul::max(tp->snd_cwnd / 2, 2U);
+    /* cwnd set to ssthresh plus 3 * SMSS */
+    tp->snd_cwnd = tp->ssthresh + 3;
+    tp->ca_state = TCP_CA_Recovery;
+    tp->high_seq = tp->snd_next;
+    struct packetbuf *clone = packetbuf_clone(pbf);
+    if (!clone)
+        return;
+    tcp_sendpbuf(tp, clone);
 }
 
 static void tcp_retransmit_segments(struct tcp_socket *sock)
@@ -497,27 +529,54 @@ static void tcp_retransmit_segments(struct tcp_socket *sock)
         return;
     }
 
-    if (sock->retransmit_try == 0)
-    {
-        /* First try. Enter loss, if required */
-        tcp_enter_loss(sock);
-    }
+    /* Enter loss */
+    tcp_enter_loss(sock);
+
+    /* RFC6298 tells us to only retransmit the earliest segment (5.4) */
+    pbf = list_first_entry(&sock->on_wire_queue, struct packetbuf, list_node);
+    struct packetbuf *clone = packetbuf_clone(pbf);
+    if (!clone)
+        return;
+    tcp_sendpbuf(sock, clone);
+    sock->rtx_next = pbf->tpi.seq + pbf->tpi.seq_len;
+
+    /* And then backoff the timer (5.5) */
+    hrtime_t timeout = 200 * NS_PER_MS;
+    sock->retransmit_try++;
+    for (int i = 0; i < sock->retransmit_try; i++)
+        timeout *= 2;
+    /* Cap out timeout to TCP_MSL seconds (2.5) */
+    timeout = cul::min(timeout, TCP_MSL * NS_PER_SEC);
+    tcp_start_retransmit_timer(sock, timeout);
+}
+
+void tcp_kickoff_transmit(struct tcp_socket *sock)
+{
+    struct packetbuf *pbf;
+    u32 i = 0;
+
+    /* We just had a retransmitted packet get ACKed. Go through our "on_wire_queue" and retransmit
+     * as much as the CWND allows. */
 
     /* Go through pending out, resubmit, and reschedule a new timer */
     list_for_each_entry (pbf, &sock->on_wire_queue, list_node)
     {
+        /* Don't try to send more than the CWND */
+        if (++i > sock->snd_cwnd)
+            break;
+        /* Don't try to send what we've retransmitted before. */
+        if (after(sock->rtx_next, pbf->tpi.seq))
+            continue;
+        if (!before(pbf->tpi.seq, sock->high_seq))
+            break;
         struct packetbuf *clone = packetbuf_clone(pbf);
         if (!clone)
             return;
 
         tcp_sendpbuf(sock, clone);
+        sock->rtx_next = pbf->tpi.seq + pbf->tpi.seq_len;
     }
-
-    hrtime_t timeout = 200 * NS_PER_MS;
-    sock->retransmit_try++;
-    for (int i = 0; i < sock->retransmit_try; i++)
-        timeout *= 2;
-    tcp_start_retransmit_timer(sock, timeout);
+    /* The caller is responsible for restarting the RTX timer */
 }
 
 static void tcp_do_retransmit(struct tcp_socket *sock)
@@ -540,7 +599,7 @@ static void tcp_out_timeout(clockevent *ev)
     tcp_do_retransmit(t);
 }
 
-void tcp_start_retransmit_timer(struct tcp_socket *sock, hrtime_t timeout)
+static void tcp_start_retransmit_timer(struct tcp_socket *sock, hrtime_t timeout)
 {
     if (!timer_mod(&sock->retransmit_timer, clocksource_get_time() + timeout))
         sock_get(sock);
@@ -569,6 +628,21 @@ void tcp_stop_retransmit(struct tcp_socket *sock)
         tcp_cancel_timer(sock);
     sock->retrans_active = false;
     sock->retrans_pending = 0;
+}
+
+void tcp_rtx_handle_ack(struct tcp_socket *sock)
+{
+    /* We just got a new ACK. yay. RFC 6298 (5.3) tells us to restart the timer, while we still have
+     * outstanding data. */
+    if (sock->nr_on_wire == 0)
+    {
+        tcp_stop_retransmit(sock);
+        return;
+    }
+
+    sock->retransmit_try = 0;
+    tcp_start_retransmit_timer(sock, 200 * NS_PER_MS);
+    sock->retrans_active = true;
 }
 
 static void tcp_stop_timers(struct tcp_socket *sock)
@@ -600,6 +674,10 @@ int tcp_output(struct tcp_socket *sock)
         if (sock->nagle_enabled && !tcp_nagle_can_send(sock, pbf, len))
             break;
 
+        /* Can't fit more segments on the CWND? Stop. */
+        if (len > 0 && sock->nr_on_wire + 1 > sock->snd_cwnd)
+            break;
+
         /* We're outputting this segment - assign snd_next and bump it */
         pbf->tpi.seq = sock->snd_next;
         sock->snd_next += pbf->tpi.seq_len;
@@ -612,6 +690,7 @@ int tcp_output(struct tcp_socket *sock)
             break;
         list_remove(&pbf->list_node);
         list_add_tail(&pbf->list_node, &sock->on_wire_queue);
+        sock->nr_on_wire++;
     }
 
     if (!err)
@@ -629,7 +708,7 @@ static int tcp_wait_conn(struct tcp_socket *sock)
 int tcp_start_connection(struct tcp_socket *sock, int flags)
 {
     int err;
-    sock->snd_next = sock->snd_una = arc4random();
+    sock->snd_next = sock->snd_una = sock->high_seq = arc4random();
 
     auto fam = sock->get_proto_fam();
     auto result = fam->route(sock->src_addr, sock->dest_addr, sock->domain);
@@ -1343,6 +1422,7 @@ static void tcp_destroy_sock(struct tcp_socket *sock)
     {
         list_remove(&pbf->list_node);
         pbf_free(pbf);
+        sock->nr_on_wire--;
     }
 
     list_for_each_entry_safe (pbf, next, &sock->output_queue, list_node)
@@ -1363,6 +1443,7 @@ static void tcp_destroy_sock(struct tcp_socket *sock)
     /* ~tcp_socket() will attempt to synchronously cancel the retransmit timer (through the
      * destructor). Don't let it do that! */
     clockevent_kill(&sock->retransmit_timer);
+    WARN_ON(sock->nr_on_wire != 0);
     WARN_ON(sock->sk_send_queued > 0);
     if (WARN_ON(sock->sk_rmem > 0))
         pr_warn("tcp: socket with leftover sk_rmem %u\n", sock->sk_rmem);
@@ -1736,8 +1817,6 @@ void tcp_set_state(struct tcp_socket *sock, enum tcp_state state)
     /* Notify poll of a state change */
     wait_queue_wake_all(&sock->rx_wq);
 }
-
-#define TCP_MSL 120
 
 static void tcp_do_time_wait_close(struct clockevent *ce)
 {
