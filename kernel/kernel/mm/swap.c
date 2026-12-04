@@ -578,6 +578,21 @@ void swap_unset_swapcache(swp_entry_t swp)
     spin_unlock(&bg->lock);
 }
 
+void swap_set_swapcache(swp_entry_t swp)
+{
+    struct swap_area *sa = swap_areas[SWP_TYPE(swp)];
+    unsigned long eff_off = SWP_OFFSET(swp) - sa->swap_off;
+    struct swap_block_group *bg = &sa->block_groups[eff_off / MAX_BLOCK_GROUP_SIZE];
+    u8 *map;
+
+    spin_lock(&bg->lock);
+
+    map = bg->start + (eff_off % MAX_BLOCK_GROUP_SIZE);
+    WARN_ON(!(*map & ~SWAP_MAP_SWAPCACHE));
+    *map |= SWAP_MAP_SWAPCACHE;
+    spin_unlock(&bg->lock);
+}
+
 void __swap_inc_map(swp_entry_t entry)
 {
     struct swap_area *sa = swap_areas[SWP_TYPE(entry)];
@@ -792,6 +807,7 @@ static struct page *swap_read_from_storage(swp_entry_t swp, struct vm_object *ob
     }
 
     *created = true;
+    swap_set_swapcache(swp);
     page_set_anon(page);
     folio_add_lru(page_folio(page));
 
