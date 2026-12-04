@@ -671,6 +671,7 @@ int swap_add(struct page *page)
         return err;
     }
 
+    filemap_mark_dirty(page, page->pageoff);
     return 0;
 }
 
