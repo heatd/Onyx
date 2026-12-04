@@ -503,6 +503,12 @@ bool swap_put(swp_entry_t entry)
         count--;
     }
 
+    if (count == 0)
+    {
+        bg->nr_free++;
+        __swap_add_counter(1);
+    }
+
     spin_unlock(&bg->lock);
     return count == 0;
 }
@@ -532,6 +538,8 @@ static void swap_final_put(swp_entry_t swp)
     }
 
     *map = 0;
+    bg->nr_free++;
+    __swap_add_counter(1);
     spin_unlock(&bg->lock);
 }
 
