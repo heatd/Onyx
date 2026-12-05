@@ -27,6 +27,8 @@
 #include <linux/string.h>
 #include <linux/xarray.h>
 
+#include <onyx/init.h>
+
 #include "radix-tree.h"
 
 /*
@@ -1608,3 +1610,6 @@ void __init radix_tree_init(void)
 	//				NULL, radix_tree_cpu_dead);
 	// WARN_ON(ret < 0);
 }
+
+/* Radix tree is a direct dependency of early-ish boot code (xarray, DRM, etc). Initialize it early. */
+INIT_LEVEL_VERY_EARLY_CORE_ENTRY(radix_tree_init);
