@@ -70,7 +70,7 @@ static int proc_comm_open(struct file *filp)
 static const struct proc_file_ops proc_comm_ops = {
     .open = proc_comm_open,
     .read_iter = seq_read_iter,
-    .release = seq_release,
+    .release = single_release,
 };
 
 static char task_state(struct process *task)
@@ -274,7 +274,7 @@ static int proc_pid_stat_open(struct file *filp)
 static const struct proc_file_ops proc_stat_ops = {
     .open = proc_pid_stat_open,
     .read_iter = seq_read_iter,
-    .release = seq_release,
+    .release = single_release,
 };
 
 static int proc_statm_show(struct seq_file *m, void *ptr)
@@ -311,7 +311,7 @@ static int proc_statm_open(struct file *filp)
 static const struct proc_file_ops proc_statm_ops = {
     .open = proc_statm_open,
     .read_iter = seq_read_iter,
-    .release = seq_release,
+    .release = single_release,
 };
 
 struct file *fdget_remote(struct process *task, unsigned int fd);

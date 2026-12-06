@@ -67,7 +67,7 @@ static int proc_stat_open(struct file *filp)
 static const struct proc_file_ops proc_stat_ops = {
     .open = proc_stat_open,
     .read_iter = seq_read_iter,
-    .release = seq_release,
+    .release = single_release,
 };
 
 static __init void proc_stat_init(void)

@@ -1392,7 +1392,7 @@ static int proc_buddyinfo_open(struct file *filp)
 
 static const struct proc_file_ops proc_buddyinfo_ops = {
     .open = proc_buddyinfo_open,
-    .release = seq_release,
+    .release = single_release,
     .read_iter = seq_read_iter,
 };
 
