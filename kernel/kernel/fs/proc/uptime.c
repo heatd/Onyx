@@ -35,7 +35,7 @@ static int proc_uptime_open(struct file *filp)
 static const struct proc_file_ops proc_uptime_ops = {
     .open = proc_uptime_open,
     .read_iter = seq_read_iter,
-    .release = seq_release,
+    .release = single_release,
 };
 
 static __init void proc_uptime_init(void)

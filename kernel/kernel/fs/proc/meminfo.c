@@ -70,7 +70,7 @@ static int proc_meminfo_open(struct file *filp)
 static const struct proc_file_ops proc_meminfo_ops = {
     .open = proc_meminfo_open,
     .read_iter = seq_read_iter,
-    .release = seq_release,
+    .release = single_release,
 };
 
 static __init void proc_meminfo_init(void)

@@ -22,7 +22,7 @@ static int proc_version_open(struct file *filp)
 static const struct proc_file_ops proc_version_ops = {
     .open = proc_version_open,
     .read_iter = seq_read_iter,
-    .release = seq_release,
+    .release = single_release,
 };
 
 static __init void proc_version_init(void)
