@@ -349,7 +349,8 @@ int single_open(struct file *filp, int (*show)(struct seq_file *, void *), void 
 
 void single_release(struct file *filp)
 {
-    struct seq_operations *ops = ((struct seq_file *) filp->private_data)->private;
+    struct seq_file *m = (struct seq_file *) filp->private_data;
+    struct seq_operations *ops = (struct seq_operations *) m->op;
     seq_release(filp);
     kfree(ops);
 }
