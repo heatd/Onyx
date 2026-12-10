@@ -249,6 +249,10 @@ void dget(struct dentry *d)
     bool success = false;
     int retry = 100;
 
+    /* Teach lockdep that dget() can, in unlikely scenarios, fall back to taking the lock. And can
+     * thus form nasty dependency loops, or deadlock. */
+    might_lock(&d->d_lock);
+
     trace_dentry_dget((unsigned long) d, READ_ONCE(d->d_ref), READ_ONCE(d->d_name));
 
     do
@@ -730,21 +734,36 @@ dentry *__dentry_try_to_open(std::string_view name, dentry *dir, bool lock_ino)
     return dent;
 }
 
-struct dentry *__dentry_parent(struct dentry *dir)
+struct dentry *dentry_parent(struct dentry *dentry)
 {
-    auto ret = dir->d_parent;
+    struct dentry *parent;
 
-    if (ret)
-        dget(ret);
+    rcu_read_lock();
 
-    return ret;
-}
+    for (;;)
+    {
+        parent = rcu_dereference(dentry->d_parent);
+        if (!parent)
+            break;
 
-struct dentry *dentry_parent(struct dentry *dir)
-{
-    spin_lock(&dir->d_lock);
-    struct dentry *parent = __dentry_parent(dir);
-    spin_unlock(&dir->d_lock);
+        /* Take the parent's lock and recheck dentry's parent under it. rename() reparents under
+         * that lock. */
+        spin_lock(&parent->d_lock);
+        if (parent != dentry->d_parent)
+        {
+            /* Drop the lock and retry */
+            spin_unlock(&parent->d_lock);
+            continue;
+        }
+
+        WARN_ON(d_dead(parent));
+        WARN_ON(READ_ONCE(parent->d_ref) & D_REF_LOCKED);
+        dget_locked(parent);
+        spin_unlock(&parent->d_lock);
+        break;
+    }
+    rcu_read_unlock();
+
     return parent;
 }
 
@@ -866,25 +885,10 @@ bool dentry_does_not_have_parent(dentry *dir, dentry *to_not_have)
         if (d.get_dentry() == to_not_have)
             return false;
 
-        d = __dentry_parent(d.get_dentry());
+        d = dentry_parent(d.get_dentry());
     }
 
     return true;
-}
-
-void dentry_move(dentry *target, dentry *new_parent)
-{
-    list_remove(&target->d_parent_dir_node);
-
-    list_add_tail(&target->d_parent_dir_node, &new_parent->d_children_head);
-
-    auto old = target->d_parent;
-    target->d_parent = new_parent;
-
-    if (dentry_is_dir(target))
-        inode_dec_nlink(old->d_inode);
-
-    dget(old);
 }
 
 static bool dentry_is_in_chain(struct dentry *dentry, struct dcache_chain *chain)
