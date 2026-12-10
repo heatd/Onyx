@@ -304,6 +304,7 @@ static inline long dput_locked(struct dentry *dentry)
 
 static inline void d_freeze_refs(struct dentry *dentry)
 {
+    WARN_ON(READ_ONCE(dentry->d_ref) == D_REF_DEAD);
     __atomic_or_fetch(&dentry->d_ref, D_REF_LOCKED, __ATOMIC_ACQUIRE);
 }
 
@@ -378,6 +379,11 @@ static inline unsigned long d_refs(struct dentry *dentry)
     return READ_ONCE(dentry->d_ref) & ~D_REF_LOCKED;
 }
 
+static inline bool d_dead(struct dentry *dentry)
+{
+    return READ_ONCE(dentry->d_ref) == D_REF_DEAD;
+}
+
 /**
  * @brief Put a dentry
  * We try not to grab the lock, but sometimes it's inevitable.
@@ -387,7 +393,10 @@ static inline unsigned long d_refs(struct dentry *dentry)
  */
 static bool dput_fast(struct dentry *dentry)
 {
-    long refs = __dput_fast(dentry);
+    long refs;
+
+    rcu_read_lock();
+    refs = __dput_fast(dentry);
 
     if (refs < 0)
     {
@@ -395,21 +404,31 @@ static bool dput_fast(struct dentry *dentry)
         if (dput_locked(dentry) > 0)
         {
             spin_unlock(&dentry->d_lock);
-            return true;
+            goto out_retain_unlock;
         }
 
+        rcu_read_unlock();
         goto locked;
     }
 
     if (refs > 0)
-        return true;
+        goto out_retain_unlock;
 
     if (d_should_retain(dentry, false))
-        return true;
+        goto out_retain_unlock;
 
     spin_lock(&dentry->d_lock);
+    /* The RCU lock kept the dentry alive. Now that we have the lock, we keep the dentry alive. */
+    rcu_read_unlock();
 
 locked:
+    if (d_dead(dentry))
+    {
+        /* Someone raced us to the proper killing of the dentry. */
+        spin_unlock(&dentry->d_lock);
+        return true;
+    }
+
     d_freeze_refs(dentry);
 
     if (d_refs(dentry) > 0 || d_should_retain(dentry, true))
@@ -420,17 +439,31 @@ locked:
     }
 
     return false;
+out_retain_unlock:
+    rcu_read_unlock();
+    return true;
+}
+
+static void d_free(struct dentry *dentry)
+{
+    if (dentry->d_name_length >= INLINE_NAME_MAX)
+        free((void *) dentry->d_name);
+
+    dentry->~dentry();
+    kfree_rcu(dentry, d_rcu);
 }
 
 static struct dentry *d_destroy(struct dentry *dentry)
 {
     /* Refs frozen, d_lock held */
     struct dentry *parent;
-    bool hashed;
+    bool hashed, mayfree;
 
     DCHECK(READ_ONCE(dentry->d_ref) & D_REF_LOCKED);
     DCHECK(spin_lock_held(&dentry->d_lock));
 
+    /* Note: D_REF_DEAD implies D_REF_LOCKED. */
+    dentry->d_ref = D_REF_DEAD;
     hashed = dentry->d_flags & DENTRY_FLAG_HASHED;
     if (hashed)
         dentry_remove_from_cache(dentry, dentry->d_parent);
@@ -465,12 +498,16 @@ static struct dentry *d_destroy(struct dentry *dentry)
     DCHECK(list_is_empty(&dentry->d_parent_dir_node) ||
            dentry->d_parent_dir_node.next == LIST_REMOVE_POISON);
 
-    if (dentry->d_name_length >= INLINE_NAME_MAX)
-        free((void *) dentry->d_name);
+    spin_lock_nested(&dentry->d_lock, SINGLE_DEPTH_NESTING);
+    /* Don't free shrinking dentries. The shrinker will deal with this for us. SHRINK -> !SHRINK and
+     * !SHRINK -> SHRINK transitions happen under the d_lock; thus, setting KILLED must also
+     * happen under d_lock. */
+    mayfree = !(dentry->d_flags & DENTRY_FLAG_SHRINK);
 
-    DCHECK(READ_ONCE(dentry->d_ref) == D_REF_LOCKED);
-    dentry->~dentry();
-    kfree_rcu(dentry, d_rcu);
+    dentry->d_flags |= DENTRY_FLAG_KILLED;
+    spin_unlock(&dentry->d_lock);
+    if (mayfree)
+        d_free(dentry);
 
     if (parent)
     {

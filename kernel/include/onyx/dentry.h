@@ -50,6 +50,8 @@ __BEGIN_CDECLS
 #define DENTRY_FLAG_SYMLINK (1 << 13)
 #endif
 
+#define DENTRY_FLAG_KILLED (1 << 14)
+
 struct dentry_operations
 {
     int (*d_revalidate)(struct dentry *, unsigned int flags);
@@ -67,6 +69,7 @@ static inline struct dcache_str dcstr_from_cstr(const char *name)
 }
 
 #define D_REF_LOCKED (1UL << 63)
+#define D_REF_DEAD   -1024UL
 
 struct dentry
 {
