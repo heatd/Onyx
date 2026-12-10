@@ -859,7 +859,7 @@ static int filemap_fault(struct vm_pf_context *ctx) NO_THREAD_SAFETY_ANALYSIS
         spin_unlock(lock);
 
         if (pte_present(oldpte))
-            vm_invalidate_range(ctx->vpage, 1);
+            mmu_invalidate_range(ctx->vpage, 1, vma->vm_mm);
         /* After the IPI we can sub the mapcount - which may involve some freeing here... */
         if (oldp)
             page_sub_mapcount(oldp);
