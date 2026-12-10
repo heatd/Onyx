@@ -101,6 +101,8 @@ static bool is_hashtable_head(struct list_head *lh)
     for (struct list_head *l = __atomic_load_n(&(lh)->next, __ATOMIC_RELAXED); \
          !is_hashtable_head(l); l = __atomic_load_n(&l->next, __ATOMIC_RELAXED))
 
+static inline void dget_locked(struct dentry *d);
+
 static dentry *d_lookup_internal(dentry *dent, std::string_view name)
 {
     auto namehash = fnv_hash(name.data(), name.length());
@@ -120,7 +122,7 @@ static dentry *d_lookup_internal(dentry *dent, std::string_view name)
             goto skip;
         if (d->d_parent == dent && d->d_name_hash == namehash && dentry_compare_name(d, name))
         {
-            dget(d);
+            dget_locked(d);
             spin_unlock(&d->d_lock);
             return d;
         }
@@ -568,7 +570,7 @@ struct dentry *dentry_create(const char *name, inode *inode, dentry *parent, u16
     {
         MUST_HOLD_LOCK(&parent->d_lock);
         list_add_tail(&dentry->d_parent_dir_node, &parent->d_children_head);
-        dget(parent);
+        dget_locked(parent);
     }
 
     INIT_LIST_HEAD(&dentry->d_children_head);
