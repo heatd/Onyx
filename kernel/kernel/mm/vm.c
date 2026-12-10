@@ -1131,18 +1131,15 @@ static struct vm_area_struct *vm_split_region(struct mm_address_space *as,
 static void vm_mprotect_handle_prot(struct vm_area_struct *region, int *pprot)
 {
     int prot = *pprot;
-    bool marking_write = (prot & VM_WRITE) && !(region->vm_flags & VM_WRITE);
 
     region->vm_flags &= ~(VM_USER | VM_WRITE | VM_READ | VM_EXEC);
     region->vm_flags |= prot;
 
-    if (marking_write && (vm_mapping_is_cow(region) || vm_mapping_requires_write_protect(region)))
-    {
-        /* If we're a COW mapping or some kind of mapping that requires write-protection,
-         * we can't change the pages' permissions to allow VM_WRITE
-         */
-        *pprot &= ~VM_WRITE;
-    }
+    /* If we're a COW mapping or some kind of mapping that requires write-protection,
+     * we can't change the pages' permissions to allow VM_WRITE. Page faults can repair PTE
+     * protection later on. An optimization would be to have pte_protect_range() aware of this.
+     */
+    *pprot &= ~VM_WRITE;
 }
 
 struct vm_area_struct *vma_prepare_modify(struct vma_iterator *vmi, struct vm_area_struct *vma,
