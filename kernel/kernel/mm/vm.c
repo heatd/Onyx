@@ -865,7 +865,14 @@ void *do_vm_mmap(void *addr, size_t length, int prot, int flags, int extra_vmfla
     unsigned long aligned_len = pages << PAGE_SHIFT;
 
     if (vm_prot & VM_HUGETLB)
+    {
         aligned_len = ALIGN_TO(aligned_len, hugetlb_pagesize());
+        if (flags & (MAP_FIXED | MAP_FIXED_NOREPLACE) && virt & (hugetlb_pagesize() - 1))
+        {
+            virt = -EINVAL;
+            goto out;
+        }
+    }
 
     rw_lock_write(&mm->vm_lock);
     if (aligned_len > arch_low_half_max)
