@@ -1133,7 +1133,8 @@ static void vm_mprotect_handle_prot(struct vm_area_struct *region, int *pprot)
     int prot = *pprot;
     bool marking_write = (prot & VM_WRITE) && !(region->vm_flags & VM_WRITE);
 
-    region->vm_flags = prot;
+    region->vm_flags &= ~(VM_USER | VM_WRITE | VM_READ | VM_EXEC);
+    region->vm_flags |= prot;
 
     if (marking_write && (vm_mapping_is_cow(region) || vm_mapping_requires_write_protect(region)))
     {
