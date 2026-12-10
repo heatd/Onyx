@@ -928,6 +928,8 @@ int do_swap_page(struct vm_pf_context *context) NO_THREAD_SAFETY_ANALYSIS
 
     phys = (u64) page_to_phys(page);
     set_pte(ptep, pte_mkpte(phys, calc_pgprot(phys, context->page_rwx & ~VM_WRITE)));
+    page_add_mapcount(page);
+    increment_vm_stat(vma->vm_mm, resident_set_size, PAGE_SIZE);
     spin_unlock(ptl);
     unlock_page(page);
     page_unref(page);
