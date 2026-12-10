@@ -1255,9 +1255,35 @@ static d_walk_ret find_shrink(void *data, struct dentry *dentry)
     return D_WALK_CONTINUE;
 }
 
+static bool maybe_free_dentry(struct dentry *dentry)
+{
+    lockdep_assert_held(&dentry->d_lock);
+    if (!d_dead(dentry))
+        return false;
+
+    /* dcache freeing code can't free the dentry while it's isolated (SHRINK is set). Since we are
+     * clearing it (under d_lock), now we get to handle whether the thing is actually freed now.
+     * Note that DENTRY_FLAG_KILLED implies d_dead(). What happens if we observe d_dead() but not
+     * KILLED? This means whoever is running d_destroy() will wait for us to release d_lock and then
+     * almost certainly free it.
+     * Worth stressing that all of this is made safe because !KILLED -> KILLED and !SHRINK <->
+     * SHRINK transitions are made under the d_lock.
+     */
+    const bool killed = dentry->d_flags & DENTRY_FLAG_KILLED;
+    spin_unlock(&dentry->d_lock);
+    if (killed)
+        d_free(dentry);
+    return true;
+}
+
 static void kill_one(struct dentry *dentry)
 {
     spin_lock(&dentry->d_lock);
+
+    dentry->d_flags &= ~(DENTRY_FLAG_LRU | DENTRY_FLAG_SHRINK);
+    if (maybe_free_dentry(dentry))
+        return;
+
     d_freeze_refs(dentry);
 
     if (d_refs(dentry) != 0)
@@ -1314,9 +1340,27 @@ static void unref_list(struct shrink_data *s)
     list_for_every_safe (&s->shrink_list)
     {
         struct dentry *dentry = container_of(l, struct dentry, d_lru);
+        spin_lock(&dentry->d_lock);
         list_remove(&dentry->d_lru);
         dentry->d_flags &= ~(DENTRY_FLAG_SHRINK | DENTRY_FLAG_LRU);
-        dput(dentry);
+        if (maybe_free_dentry(dentry))
+            continue;
+
+        d_freeze_refs(dentry);
+        if (d_refs(dentry) == 0)
+        {
+            while ((dentry = d_destroy(dentry)))
+                ;
+        }
+        else
+        {
+            /* Only tmpfs positive dentries have a pin. */
+            const bool put = dentry->d_inode != NULL;
+            d_unfreeze_refs(dentry);
+            spin_unlock(&dentry->d_lock);
+            if (put)
+                dput(dentry);
+        }
     }
 }
 
