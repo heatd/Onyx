@@ -438,7 +438,7 @@ void tlbi_end_batch(struct tlbi_tracker *tlbi)
     struct tlbi_batch *batch, *next;
     struct page *page;
 
-    vm_invalidate_range(tlbi->start, (tlbi->end - tlbi->start) >> PAGE_SHIFT);
+    mmu_invalidate_range(tlbi->start, (tlbi->end - tlbi->start) >> PAGE_SHIFT, tlbi->mm);
     list_for_each_entry_safe (batch, next, &tlbi->batches, list_node)
     {
         /* TODO: Efficient way to unref many pages at a time. */
@@ -913,7 +913,7 @@ int vm_mmu_unmap(struct mm_address_space *mm, void *addr, size_t pages, struct v
     unmap_info.full = 0;
     unmap_info.freepgtables = 1;
     unmap_info.tlbi = &tlbi;
-    tlbi_tracker_init(&tlbi);
+    tlbi_tracker_init(&tlbi, mm);
 
     if (vma)
     {
@@ -939,7 +939,7 @@ int zap_page_range(unsigned long start, unsigned long end, struct vm_area_struct
     unmap_info.full = 0;
     unmap_info.freepgtables = 0;
     unmap_info.tlbi = &tlbi;
-    tlbi_tracker_init(&tlbi);
+    tlbi_tracker_init(&tlbi, mm);
 
     if (!vm_do_split_thps(mm, vma, start) || !vm_do_split_thps(mm, vma, end))
         return -ENOMEM;
@@ -1113,7 +1113,7 @@ void vm_do_mmu_mprotect(struct mm_address_space *mm, void *address, size_t nr_pg
     unsigned long start = (unsigned long) address;
     unsigned long end = start + (nr_pgs << PAGE_SHIFT);
     struct tlbi_tracker tlbi;
-    tlbi_tracker_init(&tlbi);
+    tlbi_tracker_init(&tlbi, mm);
 
     pgd_protect_range(&tlbi, pgd_offset(mm, start), start, end, new_prots);
 
@@ -1319,7 +1319,7 @@ int mmu_fork_tables(struct vm_area_struct *old_vma, struct mm_address_space *mm)
     unsigned long end = old_vma->vm_end;
     int err;
     struct tlbi_tracker tlbi;
-    tlbi_tracker_init(&tlbi);
+    tlbi_tracker_init(&tlbi, old_vma->vm_mm);
 
     /* Note: We can't take the page table spinlock here (hold time is too long, too many memory
      * allocations may happen). We'll rely on holding the mm lock exclusively. Page table
@@ -1340,7 +1340,7 @@ int try_to_unmap_one(struct page *page, struct vm_area_struct *vma,
     struct tlbi_tracker tlbi;
     struct spinlock *lock;
 
-    tlbi_tracker_init(&tlbi);
+    tlbi_tracker_init(&tlbi, mm);
 
     mm_calculate_hiwater_rss(mm);
     pte = ptep_get_locked(vma->vm_mm, addr, &lock);
@@ -1533,7 +1533,7 @@ int do_wp_page(struct vm_pf_context *context)
     inc_folio_stat(new_folio, NR_ANON);
     folio_add_lru(new_folio);
 
-    tlbi_tracker_init(&tlbi);
+    tlbi_tracker_init(&tlbi, context->entry->vm_mm);
 
     spin_lock(lock);
     if (ptep->pte != context->oldpte.pte)
