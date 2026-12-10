@@ -105,12 +105,12 @@ static inline pgd_t *pgd_offset(struct mm_address_space *mm, unsigned long addr)
 #define pte_val(x)    ((x).pte)
 #define pgprot_val(x) ((x).pgprot)
 
-#define __pgd(x)    ((pgd_t){(x)})
-#define __p4d(x)    ((p4d_t){(x)})
-#define __pud(x)    ((pud_t){(x)})
-#define __pmd(x)    ((pmd_t){(x)})
-#define __pte(x)    ((pte_t){(x)})
-#define __pgprot(x) ((pgprot_t){(x)})
+#define __pgd(x)    ((pgd_t) {(x)})
+#define __p4d(x)    ((p4d_t) {(x)})
+#define __pud(x)    ((pud_t) {(x)})
+#define __pmd(x)    ((pmd_t) {(x)})
+#define __pte(x)    ((pte_t) {(x)})
+#define __pgprot(x) ((pgprot_t) {(x)})
 
 static inline unsigned long p4d_index(unsigned long addr)
 {
@@ -204,7 +204,7 @@ static inline bool pud_present(pud_t pud)
 
 static inline bool pmd_present(pmd_t pmd)
 {
-    return pmd_val(pmd) & _PAGE_PRESENT;
+    return pmd_val(pmd) & (_PAGE_PRESENT | _PAGE_PROTNONE);
 }
 
 static inline bool pte_present(pte_t pte)
@@ -440,9 +440,9 @@ static inline bool pmd_protnone(pmd_t pmd)
 #define SWP_TYPE(entry)   ((entry).swp >> ARCH_SWP_TYPE_SHIFT)
 #define SWP_OFFSET(entry) (((entry).swp & ARCH_SWP_OFF_MASK) >> ARCH_SWP_OFF_SHIFT)
 #define SWP_ENTRY(type, offset) \
-    ((swp_entry_t){.swp = (type) << ARCH_SWP_TYPE_SHIFT | (offset) << ARCH_SWP_OFF_SHIFT})
+    ((swp_entry_t) {.swp = (type) << ARCH_SWP_TYPE_SHIFT | (offset) << ARCH_SWP_OFF_SHIFT})
 
-#define pte_to_swp_entry(pte) ((swp_entry_t){.swp = pte_val(pte)})
+#define pte_to_swp_entry(pte) ((swp_entry_t) {.swp = pte_val(pte)})
 
 /**
  * @brief Invalidate the TLB after upgrading PTE protection
