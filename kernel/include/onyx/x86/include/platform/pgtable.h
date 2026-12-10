@@ -238,7 +238,7 @@ static inline bool pud_present(pud_t pud)
 
 static inline bool pmd_present(pmd_t pmd)
 {
-    return pmd_val(pmd) & _PAGE_PRESENT;
+    return pmd_val(pmd) & (_PAGE_PRESENT | _PAGE_PROTNONE);
 }
 
 static inline bool pte_present(pte_t pte)
