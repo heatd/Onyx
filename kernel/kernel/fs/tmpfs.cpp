@@ -517,6 +517,7 @@ struct file *anon_get_shmem(size_t len)
     if (!f)
         goto err;
 
+    f->f_flags = O_RDWR;
     f->f_dentry = dentry;
     return f;
 err:
