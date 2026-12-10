@@ -54,6 +54,7 @@
 #include <linux/lockdep.h>
 #include <uapi/fcntl.h>
 #include <uapi/memstat.h>
+#include <uapi/mman.h>
 
 #include "vma_internal.h"
 
@@ -881,7 +882,7 @@ void *do_vm_mmap(void *addr, size_t length, int prot, int flags, int extra_vmfla
     if (is_higher_half(addr) || virt & (PAGE_SIZE - 1) || virt > arch_low_half_max - aligned_len ||
         virt + aligned_len < arch_low_half_min)
     {
-        if (flags & MAP_FIXED)
+        if (flags & (MAP_FIXED | MAP_FIXED_NOREPLACE))
             goto enomem;
         else
         {
@@ -905,6 +906,11 @@ void *do_vm_mmap(void *addr, size_t length, int prot, int flags, int extra_vmfla
                 virt = err;
                 goto out;
             }
+        }
+        else if (flags & MAP_FIXED_NOREPLACE)
+        {
+            virt = -EEXIST;
+            goto out;
         }
         else
         {
