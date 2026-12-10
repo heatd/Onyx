@@ -1031,7 +1031,7 @@ static bool pmd_protect_huge(struct tlbi_tracker *tlbi, pmd_t *pmd, unsigned lon
     if (pmd_accessed(old))
         pmd_val(newpmd) |= _PAGE_ACCESSED;
     if (pmd_dirty(old))
-        pmd_val(old) |= _PAGE_DIRTY;
+        pmd_val(newpmd) |= _PAGE_DIRTY;
     set_pmd(pmd, newpmd);
 
     spin_unlock(lock);
