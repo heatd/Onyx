@@ -1167,7 +1167,7 @@ static void vm_mprotect_handle_prot(struct vm_area_struct *region, int *pprot)
      * we can't change the pages' permissions to allow VM_WRITE. Page faults can repair PTE
      * protection later on. An optimization would be to have pte_protect_range() aware of this.
      */
-    *pprot &= ~VM_WRITE;
+    *pprot = (region->vm_flags & ~VM_WRITE);
 }
 
 struct vm_area_struct *vma_prepare_modify(struct vma_iterator *vmi, struct vm_area_struct *vma,
