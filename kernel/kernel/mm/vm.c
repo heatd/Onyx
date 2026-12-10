@@ -390,6 +390,15 @@ static struct vm_area_struct *vma_find(struct mm_address_space *mm, unsigned lon
     return mt_find(&mm->region_tree, &addr, ULONG_MAX);
 }
 
+static struct vm_area_struct *vma_find_between(struct mm_address_space *mm, unsigned long addr,
+                                               unsigned long limit)
+{
+    struct vm_area_struct *vma = vma_find(mm, addr);
+    if (!vma || vma->vm_start >= limit)
+        return NULL;
+    return vma;
+}
+
 struct vm_area_struct *vm_search(struct mm_address_space *mm, void *addr, size_t length)
     REQUIRES_SHARED(mm->vm_lock)
 {
@@ -878,16 +887,22 @@ void *do_vm_mmap(void *addr, size_t length, int prot, int flags, int extra_vmfla
 
     extra_flags = arch_vm_interpret_mmap_hint_flags(addr, flags);
 
-    if (virt)
+    if (virt && vma_find_between(mm, virt, virt + aligned_len))
     {
+        /* Range has _something_ there. Do we/can we unmap it? */
         if (flags & MAP_FIXED)
-            __vm_munmap(mm, addr, pages << PAGE_SHIFT);
+        {
+            int err = __vm_munmap(mm, addr, aligned_len);
+            if (err)
+            {
+                virt = err;
+                goto out;
+            }
+        }
         else
         {
-            vma = mas_find(&vmi.mas, ULONG_MAX);
-            if (vma && vma->vm_start < virt + aligned_len)
-                virt = 0;
-            vma = NULL;
+            /* No MAP_FIXED? we can fallback to allocating something. */
+            virt = 0;
         }
     }
 
@@ -2263,9 +2278,9 @@ int __vm_munmap(struct mm_address_space *as, void *__addr, size_t size) REQUIRES
     struct list_head list = LIST_HEAD_INIT(list);
     struct tlbi_tracker tlbi;
 
-    struct vm_area_struct *vma = vm_search(as, (void *) addr, PAGE_SIZE);
+    struct vm_area_struct *vma = vma_find_between(as, addr, limit);
     if (!vma)
-        return -EINVAL;
+        return 0;
 
     /* Gather munmap regions into our local list. No permanent changes are done in this loop,
      * while regions are live *except unlinking from the BST*.
