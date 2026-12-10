@@ -1003,7 +1003,7 @@ static void pte_protect_range(struct tlbi_tracker *tlbi, pte_t *pte, unsigned lo
     {
         next_start = min(pte_addr_end(start), end);
         pte_t old = *pte;
-        if (pte_none(old))
+        if (!pte_present(old))
             continue;
 
         pte_change_prot(pte, new_prots);
@@ -1050,7 +1050,7 @@ static void pmd_protect_range(struct tlbi_tracker *tlbi, pmd_t *pmd, unsigned lo
         if (pmd_none(*pmd))
             continue;
 
-        if (pmd_huge(*pmd))
+        if (pmd_present(*pmd) && pmd_huge(*pmd))
         {
             /* Note: no one can fault this in because we hold the write lock. So, _if_ we go down
              * this, and we don't see a huge pmd with the lock held, then it means we don't need to
