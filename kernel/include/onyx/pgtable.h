@@ -243,14 +243,16 @@ struct tlbi_tracker
 {
     /* Somewhat primitive, but will do for the time being... */
     unsigned long start, end;
+    struct mm_address_space *mm;
     struct list_head batches;
     bool active;
 };
 
-static inline void tlbi_tracker_init(struct tlbi_tracker *tlbi)
+static inline void tlbi_tracker_init(struct tlbi_tracker *tlbi, struct mm_address_space *mm)
 {
     tlbi->start = tlbi->end = 0;
     tlbi->active = false;
+    tlbi->mm = mm;
     INIT_LIST_HEAD(&tlbi->batches);
 }
 

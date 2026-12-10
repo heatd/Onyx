@@ -1782,7 +1782,7 @@ void vm_destroy_addr_space(struct mm_address_space *mm)
     /* First, iterate through the maple tree and free/unmap stuff */
     struct tlbi_tracker tlbi;
 
-    tlbi_tracker_init(&tlbi);
+    tlbi_tracker_init(&tlbi, mm);
     rw_lock_write(&mm->vm_lock);
 
     struct vm_area_struct *entry;
@@ -2289,7 +2289,7 @@ int __vm_munmap(struct mm_address_space *as, void *__addr, size_t size) REQUIRES
             break;
     }
 
-    tlbi_tracker_init(&tlbi);
+    tlbi_tracker_init(&tlbi, as);
     list_for_every_safe (&list)
     {
         vma = container_of(l, struct vm_area_struct, vm_detached_node);
