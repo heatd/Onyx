@@ -913,9 +913,6 @@ int do_swap_page(struct vm_pf_context *context) NO_THREAD_SAFETY_ANALYSIS
         goto err_unlock;
     }
 
-    if (swap_put_page(page))
-        swap_cache_remove(obj, page);
-
     ptep = ptep_get_locked(vma->vm_mm, context->vpage, &ptl);
     if (ptep->pte != context->oldpte.pte)
     {
@@ -931,6 +928,9 @@ int do_swap_page(struct vm_pf_context *context) NO_THREAD_SAFETY_ANALYSIS
     page_add_mapcount(page);
     increment_vm_stat(vma->vm_mm, resident_set_size, PAGE_SIZE);
     spin_unlock(ptl);
+
+    if (swap_put_page(page))
+        swap_cache_remove(obj, page);
     unlock_page(page);
     page_unref(page);
     return VM_FAULT_MAJOR;
