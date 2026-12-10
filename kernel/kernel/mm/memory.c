@@ -974,6 +974,8 @@ static void pte_change_prot(pte_t *ptep, int vmflags)
         pte_val(newpte) |= _PAGE_ACCESSED;
     if (pte_dirty(pte))
         pte_val(newpte) |= _PAGE_DIRTY;
+    if (pte_special(pte))
+        pte_val(newpte) |= _PAGE_SPECIAL;
     set_pte(ptep, newpte);
 }
 
@@ -1032,6 +1034,8 @@ static bool pmd_protect_huge(struct tlbi_tracker *tlbi, pmd_t *pmd, unsigned lon
         pmd_val(newpmd) |= _PAGE_ACCESSED;
     if (pmd_dirty(old))
         pmd_val(newpmd) |= _PAGE_DIRTY;
+    if (pmd_special(old))
+        pmd_val(newpmd) |= _PAGE_SPECIAL;
     set_pmd(pmd, newpmd);
 
     spin_unlock(lock);
