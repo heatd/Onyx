@@ -1859,7 +1859,7 @@ int mknodat_path(int dirfd, const char *path, mode_t mode, dev_t dev, struct pat
 {
     if (mode & S_IFMT & S_IFBAD)
         return -EINVAL;
-    return namei_create_generic_path(dirfd, path, mode, 0, out);
+    return namei_create_generic_path(dirfd, path, mode, dev, out);
 }
 
 void namei_jump(struct nameidata *data, struct path *path)
