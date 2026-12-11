@@ -578,6 +578,7 @@ static char *proc_exe_readlink(struct dentry *dentry)
     if (IS_ERR(path))
     {
         kfree(buf);
+        buf = (void *) path;
         goto err2;
     }
 
