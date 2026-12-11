@@ -1146,6 +1146,14 @@ expected<dentry *, int> mknod_vfs(const char *path, mode_t mode, dev_t dev, int 
 {
     if (mode & S_IFMT & S_IFBAD)
         return unexpected<int>{-EINVAL};
+    switch (mode & S_IFMT)
+    {
+        case S_IFCHR:
+        case S_IFBLK:
+            if (!is_root_user())
+                return unexpected<int>{-EPERM};
+    }
+
     return namei_create_generic(dirfd, path, mode, dev);
 }
 
