@@ -177,6 +177,7 @@ inode *ext2_symlink(struct dentry *dentry, const char *dest, struct dentry *dir)
 
     if (auto st = ext2_set_symlink(ino, dest); st < 0)
     {
+        thread_change_addr_limit(old);
         errno = -st;
         goto free_ino_error;
     }
