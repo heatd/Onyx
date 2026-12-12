@@ -1409,8 +1409,11 @@ void signal_setmask_and_save(const sigset_t *mask)
  */
 void signal_restore_sigmask(void)
 {
-    signal_setmask(&current->original_sigset);
-    clear_task_flag(current, TF_RESTORE_SIGMASK);
+    if (test_task_flag(current, TF_RESTORE_SIGMASK))
+    {
+        signal_setmask(&current->original_sigset);
+        clear_task_flag(current, TF_RESTORE_SIGMASK);
+    }
 }
 
 /**
