@@ -985,13 +985,14 @@ int sys_sigsuspend(const sigset_t *uset)
         return -EFAULT;
 
     signal_setmask_and_save(&set);
-    while (!signal_is_pending())
+    for (;;)
     {
-        /* TODO: This is racy and we need some special care in the scheduler for certain signal
-         * cases, I think... But we already needed it anyway. */
         set_current_state(THREAD_INTERRUPTIBLE);
+        if (signal_is_pending())
+            break;
         sched_yield();
     }
+    set_current_state(THREAD_RUNNABLE);
 
     return -ERESTARTNOHAND;
 }
