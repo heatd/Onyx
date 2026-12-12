@@ -1186,9 +1186,9 @@ static void restore_sigwait(const sigset_t *old)
         {
             /* Found one! */
             list_remove(&pend->list_node);
+            sigdelset(&current->sigqueue.pending, pend->signum);
             kfree(pend->info);
             kfree(pend);
-            sigdelset(&current->sigqueue.pending, pend->signum);
         }
     }
 }
