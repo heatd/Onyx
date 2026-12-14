@@ -399,7 +399,8 @@ static inline bool pmd_user(pmd_t pmd)
 
 static inline bool pmd_write(pmd_t pmd)
 {
-    return pmd_val(pmd) & _PAGE_WRITE;
+    return pmd_val(pmd) & _PAGE_WRITE ||
+           ((pmd_val(pmd) & (_PAGE_DIRTY | _PAGE_WRITE)) == _PAGE_DIRTY);
 }
 
 static inline bool pmd_exec(pmd_t pmd)
@@ -441,7 +442,11 @@ static inline pte_t pte_wrprotect(pte_t pte)
 
 static inline pmd_t pmd_wrprotect(pmd_t pmd)
 {
-    return __pmd(pmd_val(pmd) & ~_PAGE_WRITE);
+    unsigned long val = pmd_val(pmd) & ~_PAGE_WRITE;
+
+    if (val & _PAGE_DIRTY)
+        val |= _PAGE_SAVEDDIRTY;
+    return __pmd(pmd_val(pmd) & ~_PAGE_DIRTY);
 }
 
 #define X86_CACHING_BITS(index) ((((index) & 0x3) << 3) | (((index >> 2) & 1) << 7))
