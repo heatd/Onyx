@@ -50,6 +50,7 @@ void *bin_do_interp(struct binfmt_args *_args)
     struct binfmt_args args;
     memcpy(&args, _args, sizeof(struct binfmt_args));
     struct file *file;
+    void *res;
 
     auto ex = vfs_open(AT_FDCWD, args.interp_path, O_RDONLY, 0);
     if (ex.has_error())
@@ -78,5 +79,7 @@ void *bin_do_interp(struct binfmt_args *_args)
     args.file = file;
     args.is_interp = true;
 
-    return load_binary(&args);
+    res = load_binary(&args);
+    fd_put(file);
+    return res;
 }
