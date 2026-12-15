@@ -412,6 +412,13 @@ static int do_remount_sb(struct superblock *sb, unsigned int sb_flags)
         err = sb_start_ro(sb);
         if (err)
             return err;
+        if (READ_ONCE(sb->s_orphan_count) > 0)
+        {
+            pr_warn("super: cannot remount read-only: %lu orphans outstanding\n",
+                    sb->s_orphan_count);
+            err = -EBUSY;
+            goto err;
+        }
     }
 
     if (sb->s_ops->reconfigure)

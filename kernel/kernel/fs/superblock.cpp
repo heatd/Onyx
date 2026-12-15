@@ -23,6 +23,7 @@ void superblock_init(struct superblock *sb, unsigned int sb_flags)
     spinlock_init(&sb->s_ilock);
     sb->s_flags = sb_flags;
     sb->s_remount_ro_pending = 0;
+    sb->s_orphan_count = 0;
     sb->s_bdev = NULL;
     sb->s_root = NULL;
     rwlock_init(&sb->s_lock);
