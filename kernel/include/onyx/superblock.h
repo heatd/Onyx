@@ -60,6 +60,7 @@ struct superblock
     dev_t s_devnr;
     unsigned long s_flags;
     unsigned long s_remount_ro_pending;
+    unsigned long s_orphan_count;
 #ifdef __cplusplus
     struct mutex s_rename_lock{1};
     struct rwlock s_lock{0};

@@ -529,6 +529,9 @@ struct inode *ext2_fs_ino_to_vfs_ino(struct ext2_inode *inode, uint32_t inumber,
         }
     }
 
+    /* For accounting purposes. Chances are we have just allocated this new inode. */
+    if (!ino->i_nlink)
+        sb_add_orphan(ino);
     return ino;
 }
 

@@ -211,15 +211,28 @@ static inline void inode_set_size(struct inode *ino, size_t size)
     inode_mark_dirty(ino, I_DIRTY);
 }
 
+static inline void sb_add_orphan(struct inode *ino)
+{
+    __atomic_add_fetch(&ino->i_sb->s_orphan_count, 1, __ATOMIC_RELAXED);
+}
+
+static inline void sb_del_orphan(struct inode *ino)
+{
+    __atomic_sub_fetch(&ino->i_sb->s_orphan_count, 1, __ATOMIC_RELAXED);
+    WARN_ON_ONCE((long) READ_ONCE(ino->i_sb->s_orphan_count) < 0);
+}
+
 static inline void inode_inc_nlink(struct inode *ino)
 {
-    __atomic_add_fetch(&ino->i_nlink, 1, __ATOMIC_RELAXED);
+    if (__atomic_add_fetch(&ino->i_nlink, 1, __ATOMIC_RELAXED) == 1)
+        sb_del_orphan(ino);
     inode_mark_dirty(ino, I_DIRTY);
 }
 
 static inline void inode_dec_nlink(struct inode *ino)
 {
-    __atomic_sub_fetch(&ino->i_nlink, 1, __ATOMIC_RELAXED);
+    if (__atomic_sub_fetch(&ino->i_nlink, 1, __ATOMIC_RELAXED) == 0)
+        sb_add_orphan(ino);
     inode_mark_dirty(ino, I_DIRTY);
 }
 

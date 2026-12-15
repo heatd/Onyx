@@ -228,6 +228,9 @@ void inode_release(struct inode *inode)
     if (!sb)
         goto skip_evict;
 
+    if (inode_get_nlink(inode) == 0)
+        sb_del_orphan(inode);
+
     if (sb->s_ops->evict_inode)
         sb->s_ops->evict_inode(inode);
 
