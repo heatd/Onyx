@@ -41,8 +41,11 @@
 #include <onyx/task_switching.h>
 #include <onyx/tty.h>
 
-#include <bits/ioctl.h>
 #include <uapi/fcntl.h>
+#include <uapi/ioctls.h>
+
+#define TIO_ONYX_GET_OWNERSHIP_OF_TTY     (1 << 0)
+#define TIO_ONYX_RELEASE_OWNERSHIP_OF_TTY (1 << 1)
 
 void vterm_release_video(void *vterm);
 void vterm_get_video(void *vt);
@@ -267,6 +270,7 @@ struct tty *tty_init(void *priv, void (*ctor)(struct tty *tty), unsigned int fla
     tty->input_flags = 0;
 
     tty->tty_num = idm_get_id(tty_ids);
+    tty->winsize = {};
 
     init_default_tty_termios(tty);
 
@@ -806,11 +810,20 @@ unsigned int tty_ioctl(int request, void *argp, struct file *dev)
         case TIOCGWINSZ: {
             if (slave_tty->ops->ioctl)
                 return slave_tty->ops->ioctl(request, argp, slave_tty);
-            return user_memset(argp, 0, sizeof(winsize));
+            mutex_lock(&slave_tty->lock);
+            ret = copy_to_user(argp, &slave_tty->winsize, sizeof(winsize));
+            mutex_unlock(&slave_tty->lock);
+            return ret;
         }
         case TIOCSWINSZ: {
-            /* We don't support this_ yet */
-            return 0;
+            if (slave_tty->ops->ioctl)
+                return slave_tty->ops->ioctl(request, argp, slave_tty);
+
+            struct winsize wsz;
+            ret = copy_from_user(&wsz, argp, sizeof(winsize));
+            if (!ret)
+                tty_set_size(slave_tty, &wsz);
+            return ret;
         }
         case TCSBRK:
         case TCSBRKP:
@@ -1137,4 +1150,17 @@ unsigned int tty_write_room(struct tty *tty)
     if (tty->ops->write_room)
         return tty->ops->write_room(tty);
     return 4096;
+}
+
+void tty_set_size(struct tty *tty, const struct winsize *new_winsize)
+{
+    mutex_lock(&tty->lock);
+
+    /* If foreground exists, and the size changes, send SIGWINCH */
+    if (memcmp(&tty->winsize, new_winsize, sizeof(struct winsize)) && tty->pgrp)
+        pid_kill_pgrp(tty->pgrp, SIGWINCH, 0, NULL);
+
+    tty->winsize = *new_winsize;
+
+    mutex_unlock(&tty->lock);
 }

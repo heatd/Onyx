@@ -19,6 +19,7 @@
 #include <onyx/wait_queue.h>
 
 #include <linux/workqueue.h>
+#include <uapi/ioctls.h>
 
 #ifdef __cplusplus
 #include <onyx/pid.h>
@@ -94,6 +95,9 @@ struct tty
     unsigned int flags;
 
     char *response;
+
+    /* for TIOC{G,S}WINSZ */
+    struct winsize winsize;
 
     struct pid *pgrp;
     struct pid *session;
@@ -190,6 +194,8 @@ static inline size_t tty_input_push_byte(struct tty *tty, char c)
 {
     return tty_input_push_bytes(tty, &c, 1);
 }
+
+void tty_set_size(struct tty *tty, const struct winsize *new_winsize);
 
 __END_CDECLS
 

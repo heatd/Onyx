@@ -1776,9 +1776,16 @@ const struct console_ops vterm_con_ops = {
 void vterm_do_init(void)
 {
     struct framebuffer *fb = get_primary_framebuffer();
+    struct winsize winsize;
+
     if (fb)
     {
         tty_init(&primary_vterm, vterm_init, 0);
+        winsize = {.ws_row = (unsigned short) primary_vterm.rows,
+                   .ws_col = (unsigned short) primary_vterm.columns,
+                   .ws_xpixel = (unsigned short) fb->width,
+                   .ws_ypixel = (unsigned short) fb->height};
+        tty_set_size(primary_vterm.tty, &winsize);
         struct console *con = (struct console *) kmalloc(sizeof(struct console), GFP_KERNEL);
         CHECK(con != nullptr);
         console_init(con, "vterm", &vterm_con_ops);
