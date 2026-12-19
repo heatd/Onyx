@@ -304,6 +304,7 @@ static void igb_clear_stats(struct igb_dev *dev)
 static void igb_detect_eeprom(struct igb_dev *dev)
 {
     igb_write(REG_EEPROM, 0x1, dev);
+    dev->eeprom_exists = false;
     for (int i = 0; i < 10; i++)
     {
         u32 test = igb_read(REG_EEPROM, dev);
