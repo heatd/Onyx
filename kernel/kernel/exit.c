@@ -427,11 +427,8 @@ static bool wait_should_reap(struct wait_info *w)
     return !(w->options & WNOWAIT);
 }
 
-static bool wait_matches_process(struct wait_info *info, struct process *proc)
+static bool wait_matches_pid(struct wait_info *info, struct process *proc)
 {
-    /* We're not waiting for !tg leaders */
-    if (!thread_group_leader(proc))
-        return false;
     if (info->flags & WAIT_INFO_MATCHING_ANY)
         return true;
 
@@ -442,6 +439,20 @@ static bool wait_matches_process(struct wait_info *info, struct process *proc)
         return true;
 
     return false;
+}
+
+static bool wait_matches_process(struct wait_info *info, struct process *proc)
+{
+    if (!wait_matches_pid(info, proc))
+        return false;
+
+    if (info->options & __WALL)
+        return true;
+    /* We're not waiting for !tg leaders */
+    if (!thread_group_leader(proc) && !(info->options & __WCLONE))
+        return false;
+
+    return true;
 }
 
 void task_ctime(struct process *task, hrtime_t *cutime, hrtime_t *cstime)
@@ -754,7 +765,8 @@ static bool wait_check_thread_group(struct process *proc, struct wait_info *winf
     return false;
 }
 
-#define VALID_WAIT4_OPTIONS (WNOHANG | WUNTRACED | WSTOPPED | WEXITED | WCONTINUED | WNOWAIT)
+#define VALID_WAIT4_OPTIONS \
+    (WNOHANG | WUNTRACED | WSTOPPED | WEXITED | WCONTINUED | WNOWAIT | __WALL | __WCLONE)
 
 pid_t sys_wait4(pid_t pid, int *wstatus, int options, struct rusage *usage)
 {
