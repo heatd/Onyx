@@ -290,7 +290,7 @@ static void do_signal_stop(int signo)
             if (t == current)
                 continue;
             /* Set STOP_PENDING + SIGPENDING (so signal_is_pending does the right thing) */
-            set_task_flag(current, TF_STOP_PENDING | TF_SIGPENDING);
+            set_task_flag(t, TF_STOP_PENDING | TF_SIGPENDING);
             signal_interrupt_task(t, signo);
         }
     }
