@@ -977,7 +977,7 @@ hrtime_t sched_sleep(unsigned long ns)
         status = THREAD_INTERRUPTIBLE;
     }
 
-    ev.deadline = clocksource_get_time() + ns;
+    ev.deadline = hrtime_add(clocksource_get_time(), ns);
     timer_queue_clockevent(&ev);
 
     if (status != THREAD_INTERRUPTIBLE || !signal_is_pending())
