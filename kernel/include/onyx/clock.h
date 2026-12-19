@@ -74,7 +74,24 @@ hrtime_t clocksource_get_time(void);
 bool timespec_valid(const struct timespec *ts, bool may_be_negative);
 bool timeval_valid(const struct timeval *tv, bool may_be_negative);
 
-#define timespec_to_hrtime(ts) ((ts)->tv_sec * NS_PER_SEC + (ts)->tv_nsec)
+static inline hrtime_t hrtime_add(hrtime_t t1, hrtime_t t2)
+{
+    hrtime_t res;
+
+    if (unlikely(__builtin_add_overflow(t1, t2, &res)))
+        res = HRTIME_MAX;
+    return res;
+}
+
+static inline hrtime_t timespec_to_hrtime(const struct timespec *ts)
+{
+    hrtime_t sec;
+
+    /* Saturate instead of wrapping. Userspace uses huge timeouts to mean forever.  */
+    if (unlikely(__builtin_mul_overflow((hrtime_t) ts->tv_sec, NS_PER_SEC, &sec)))
+        return HRTIME_MAX;
+    return hrtime_add(sec, ts->tv_nsec);
+}
 
 static inline void hrtime_to_timeval(hrtime_t t0, struct timeval *v)
 {
