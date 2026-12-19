@@ -1504,13 +1504,13 @@ static bool notify_process_stop_cont(struct process *task, unsigned int code)
     switch (code)
     {
         case CLD_STOPPED:
-            info.si_status = task->sig->signal_group_exit_code;
+            info.si_status = WSTOPSIG(task->sig->signal_group_exit_code);
             break;
         case CLD_CONTINUED:
             info.si_status = SIGCONT;
             break;
         case CLD_TRAPPED:
-            info.si_status = task->exit_code;
+            info.si_status = task->exit_code & 0x7f;
             break;
         default:
             WARN_ON(1);
