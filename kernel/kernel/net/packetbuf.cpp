@@ -252,7 +252,7 @@ ssize_t copy_to_pbf(struct packetbuf *pbf, iovec_iter *iter)
                 return -ENOMEM;
         }
 
-        tail_room = PAGE_SIZE - v.length;
+        tail_room = PAGE_SIZE - (v.page_off + v.length);
         if (tail_room > 0)
         {
 #if DEBUG_PACKETBUF_GROW
