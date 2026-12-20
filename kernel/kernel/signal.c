@@ -795,6 +795,7 @@ int sys_kill(pid_t pid, int sig)
     }
     else
     {
+        st = -EPERM;
         if (may_kill(sig, p, &info) < 0)
             goto out;
 
