@@ -209,6 +209,7 @@ struct vterm
     enum Gx_type gx[2];
     u8 charset;
     bool bold;
+    bool graphics_mode;
 
     // Buffer used for any multibyte buffering for utf8
     char multibyte_buffer[10];
@@ -352,6 +353,9 @@ static void draw_char(uint32_t c, unsigned int x, unsigned int y, struct framebu
 void do_vterm_flush_all(struct vterm *vterm)
 {
     struct font *f = get_font_data();
+
+    if (vterm->graphics_mode)
+        return;
     for (unsigned int i = 0; i < vterm->columns; i++)
     {
         for (unsigned int j = 0; j < vterm->rows; j++)
@@ -644,6 +648,8 @@ void update_cursor(struct vterm *vt)
     struct framebuffer *fb = vt->fb;
     struct font *f = get_font_data();
 
+    if (vt->graphics_mode)
+        return;
     draw_cursor(vt->cursor_x * f->width, vt->cursor_y * f->height, fb, vt->fg);
 }
 
@@ -666,6 +672,10 @@ void vterm_flush(struct vterm *vterm);
 void do_vterm_flush(struct vterm *vterm)
 {
     struct font *f = get_font_data();
+
+    if (vterm->graphics_mode)
+        return;
+
     int base_row = 0;
     for (unsigned int i = 0; i < vterm->bitmap_size; i++, base_row += LONG_SIZE_BITS)
     {
@@ -1714,6 +1724,7 @@ static int vterm_write_con(const char *buffer, size_t size, unsigned int flags,
         if (flags & CONSOLE_WRITE_PANIC)
         {
             vt->in_escape = false;
+            vt->graphics_mode = false;
             if (vt->cursor_y >= vt->rows)
                 vt->cursor_y = vt->rows - 1;
             if (vt->cursor_x >= vt->columns)
@@ -2039,6 +2050,9 @@ int vterm_handle_key(struct vterm *vt, struct input_device *dev, struct input_ev
         sched_dump_threads();
 #endif
 
+    if (vt->graphics_mode)
+        return 0;
+
     if (ev->code == KEY_NUMLOCK)
         vt->numlck = !vt->numlck;
 
@@ -2197,6 +2211,7 @@ void vterm_release_video(void *vt_)
     /* Wait 10ms for the render thread to stop */
     sched_sleep_ms(10);
 
+    vt->graphics_mode = true;
     mutex_unlock(&vt->vt_lock);
 }
 
@@ -2206,10 +2221,10 @@ void vterm_get_video(void *vt_)
     mutex_lock(&vt->vt_lock);
 
     vt->blink_die = false;
-
+    vt->graphics_mode = false;
+    vterm_flush_all(vt);
     thread_wake_up(vt->blink_thread);
 
     thread_wake_up(vt->render_thread);
-
     mutex_unlock(&vt->vt_lock);
 }
