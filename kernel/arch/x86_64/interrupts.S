@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016 - 2025 Pedro Falcato
+ * Copyright (c) 2016 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -184,6 +184,7 @@ ENTRY(x86_scheduler_exit)
     popaq
 
     add $REGISTERS_UNUSED_OFF, %rsp
+iret_location:
     iretq
 1:
     mov %rsp, %rdi
@@ -229,9 +230,16 @@ ENTRY(x86_interrupt_common)
     mov REGISTER_OFF_CS(%rsp), %rax
     test $3, %rax
 
-    jz 1f
-    swapgs
+    /* Fault happened in userspace, skip all of this */
+    jnz 1f
+    /* Is this exception coming from the iretq? If so, we'll need to fix it up. */
+    mov $iret_location, %rbx
+    cmp REGISTER_OFF_RIP(%rsp), %rbx
+    je .Lfixup_bad_iret
+    jmp 2f
 1:
+    swapgs
+2:
     mov %rsp, %rdi
     mov %rdi, %rbp
 
@@ -246,6 +254,16 @@ ENTRY(x86_interrupt_common)
     mov %rax, %rsp
 
     jmp x86_interrupt_ret
+
+.Lfixup_bad_iret:
+    /* Fixup the iret frame. But first, swapgs. Since we faulted at iretq, we're almost
+     * certainly returning to ring 3. This kind-of breaks if not. */
+    swapgs
+    mov %rsp, %rdi
+    INTERRUPT_STACK_ALIGN
+    call fixup_iretq
+    mov %rax, %rsp
+    jmp 2b
 END(x86_interrupt_common)
 
 .cfi_endproc
