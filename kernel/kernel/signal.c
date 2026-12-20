@@ -1203,7 +1203,7 @@ int sys_rt_sigtimedwait(const sigset_t *set, siginfo_t *info, const struct times
                         size_t sigsetlen)
 {
     struct sigpending *pending = NULL;
-    sigset_t old, kset;
+    sigset_t old, kset, mask;
     int st = 0;
     long res;
     struct wait_queue wq;
@@ -1233,6 +1233,7 @@ int sys_rt_sigtimedwait(const sigset_t *set, siginfo_t *info, const struct times
      * we AND it with the old blocked set so we know what we're actually blocking.
      */
     signotset(&kset);
+    sigandset(&mask, &kset, &old);
 
     spin_lock(&current->sighand->signal_lock);
     pending = signal_dequeue_mask(SIGNAL_QUERY_POP, &kset);
@@ -1256,7 +1257,7 @@ int sys_rt_sigtimedwait(const sigset_t *set, siginfo_t *info, const struct times
     /* TF_SIGWAIT serves to enforce proper SIG_IGN behaviour when a signal should be
      * blocked, but isn't. See the corresponding code at the send side ($FUNC_NAME) */
     set_task_flag(current, TF_SIGWAIT);
-    __signal_setmask(&kset);
+    __signal_setmask(&mask);
     spin_unlock(&current->sighand->signal_lock);
 
     if (utimeout)
