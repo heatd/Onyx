@@ -827,7 +827,7 @@ int sys_sigaction(int signum, const struct k_sigaction *act, struct k_sigaction 
         if (copy_from_user(&news, act, sizeof(struct k_sigaction)) < 0)
             return -EFAULT;
 
-        if (news.sa_handler == SIG_ERR)
+        if (news.sa_handler == SIG_ERR || news.sa_flags & SA_IMMUTABLE)
             return -EINVAL;
 
         /* Check if it's actually possible to set a handler to this signal */
