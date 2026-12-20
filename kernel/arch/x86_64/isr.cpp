@@ -781,3 +781,58 @@ extern "C" unsigned long x86_dispatch_interrupt(struct registers *regs)
 
     return result;
 }
+
+struct iret_frame
+{
+    unsigned long rip;
+    unsigned long cs;
+    unsigned long rflags;
+    unsigned long rsp;
+    unsigned long ss;
+};
+
+extern "C" struct registers *fixup_iretq(const struct registers *regs)
+{
+    struct iret_frame *frame = (struct iret_frame *) regs->rsp;
+    struct registers *orig_regs;
+    struct process *curr;
+
+    /* This function should only run when we return back to ring-3, with suspicious state. In such
+     * cases, the CPU will fault with a #GP pointing back to the iretq. This function will move the
+     * subsequent #GP's register frame back to something that matches up with 1) task_regs and 2)
+     * the old iretq frame. The objective is that e.g. a fault on:
+     *                      [RIP=0xdead000000000000]
+     *                      [CS=??]
+     *                      [RFLAGS=??]
+     *                      [RSP=??]
+     *                      [SS=??]
+     *                      -- [GPF] --
+     *                      [RIP=iret_location]
+     *                      [...]
+     *                      [int_no=#GP, etc]
+     * will be reported as:
+     *                      [RIP=0xdead000000000000]
+     *                      [...]
+     *                      [int_no=#GP, etc]
+     * and thus a #GP on the iretq should be reported as a #GP against 0xdead000000000000 (with the
+     * possibly bad state).
+     */
+
+    /* Should not happen. */
+    if (!(frame->cs & X86_USER_MODE_FLAG))
+        panic("iretq faulted on a trip to the kernel?");
+
+    /* Only #GP, #SS and #NP are expected here. */
+    if (regs->int_no != 13 && regs->int_no != 12 && regs->int_no != 11)
+        panic("iretq faulted on unexpected trap %d\n", regs->int_no);
+
+    curr = get_current_process();
+    orig_regs = task_regs(curr);
+
+    if ((unsigned long) frame != (unsigned long) &orig_regs->rip)
+        panic("faulted with sp=%p, not consistent with task regs=%p\n", frame, orig_regs);
+    /* Copy our entire frame, except for the iret, back to the original frame. */
+    memmove(orig_regs, regs, sizeof(*regs) - sizeof(struct iret_frame));
+    /* And we shall switch to this stack. */
+    return orig_regs;
+}
