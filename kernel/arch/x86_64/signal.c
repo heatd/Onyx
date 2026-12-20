@@ -368,7 +368,7 @@ unsigned long sys_sigreturn(void)
     signal_setmask(&set);
     return regs->rax;
 fault:
-    force_sigsegv(0);
+    force_sigsegv(SIGSEGV);
     return 0;
 }
 
