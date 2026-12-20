@@ -540,7 +540,7 @@ static void signal_drop_sigs(sigmask_t sigs, struct process *task)
      * too */
     __signal_drop_sigs(sigs, &task->sig->shared_signals);
     for_each_thread (task, t)
-        __signal_drop_sigs(sigs, &task->sigqueue);
+        __signal_drop_sigs(sigs, &t->sigqueue);
 }
 
 /**
