@@ -846,15 +846,12 @@ unsigned int tty_ioctl(int request, void *argp, struct file *dev)
             switch (arg)
             {
                 case TIO_ONYX_GET_OWNERSHIP_OF_TTY:
-                    /* Disable canon and echo */
-                    tty->term_io.c_lflag &= ~(ICANON | ECHO);
                     if (tty->is_vterm)
                     {
                         vterm_release_video(tty->priv);
                     }
                     return 0;
                 case TIO_ONYX_RELEASE_OWNERSHIP_OF_TTY: {
-                    tty->term_io.c_lflag |= ICANON | ECHO;
                     if (tty->is_vterm)
                     {
                         vterm_get_video(tty->priv);
