@@ -1101,6 +1101,10 @@ int sys_rt_sigqueueinfo(pid_t pid, int sig, siginfo_t *uinfo)
     if (!p)
         return -ESRCH;
 
+    st = -EPERM;
+    if (may_kill(sig, p, &info) < 0)
+        goto out;
+
     if (sig == 0)
     {
         goto out;
