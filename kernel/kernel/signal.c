@@ -1453,7 +1453,7 @@ bool parent_notify(unsigned int exit_code)
     }
     else if (WIFSIGNALED(exit_code))
     {
-        info.si_code = CLD_KILLED;
+        info.si_code = WCOREDUMP(exit_code) ? CLD_DUMPED : CLD_KILLED;
         info.si_status = WTERMSIG(exit_code);
     }
 
