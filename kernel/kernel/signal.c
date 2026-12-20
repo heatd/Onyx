@@ -814,7 +814,7 @@ int sys_sigaction(int signum, const struct k_sigaction *act, struct k_sigaction 
     struct k_sigaction old;
     struct k_sigaction news;
 
-    if (!is_valid_signal(signum))
+    if (!is_valid_signal(signum) || !signum)
         return -EINVAL;
 
     /* If both pointers are NULL, just return 0 (We can't do anything) */
