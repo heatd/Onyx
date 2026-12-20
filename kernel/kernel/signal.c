@@ -675,7 +675,7 @@ static int __send_signal_to_task(int signal, struct process *task, unsigned int 
     pending->info = copy_siginfo;
     pending->signum = signal;
 
-    list_add(&pending->list_node, &queue->pending_head);
+    list_add_tail(&pending->list_node, &queue->pending_head);
 
     /* If the signal was not pending, add it to pending and try to wake someone up (if need be) */
     if (!sigismember(&queue->pending, signal))
