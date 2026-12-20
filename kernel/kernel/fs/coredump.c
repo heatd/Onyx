@@ -226,6 +226,8 @@ void do_coredump(int sig, siginfo_t *siginfo)
     };
     int err;
 
+    core.signo = sig;
+    core.siginfo = siginfo;
     coredump_suspend_threads(&core);
 
     err = coredump_create_core(&core);
@@ -238,8 +240,6 @@ void do_coredump(int sig, siginfo_t *siginfo)
         goto err_unlink_core;
     }
 
-    core.signo = sig;
-    core.siginfo = siginfo;
     err = do_elf_coredump(&core);
     core_state_destroy(&core);
     if (!err)
