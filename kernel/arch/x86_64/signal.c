@@ -350,7 +350,7 @@ unsigned long sys_sigreturn(void)
     regs->ss = regs->ds = USER_DS;
     regs->cs = USER_CS;
     /* We are _not_ inside a system call */
-    regs->int_err_code = -1UL;
+    regs->int_err_code = 0;
     /* Filter rflags changes */
     regs->rflags &= ~ALLOWED_RFLAGS_SIGRET;
     regs->rflags |= rflags & ALLOWED_RFLAGS_SIGRET;
