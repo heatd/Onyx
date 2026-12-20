@@ -272,11 +272,16 @@ static int restore_fpu_sigframe(void *fpregs)
     return 0;
 }
 
+#define ALLOWED_RFLAGS_SIGRET                                                                 \
+    (EFLAGS_CARRY | EFLAGS_PARITY | EFLAGS_ADJUST | EFLAGS_ZERO | EFLAGS_SIGN | EFLAGS_TRAP | \
+     EFLAGS_DIRECTION | EFLAGS_OVERFLOW | EFLAGS_ALIGNMENT_CHECK)
+
 unsigned long sys_sigreturn(void)
 {
     /* Switch the registers again */
     struct registers *regs = task_regs(current);
     struct sigframe *sframe = (struct sigframe *) (regs->rsp - 8);
+    unsigned long rflags;
     void *fpregs;
 
     /* Set-up the ucontext */
@@ -326,8 +331,7 @@ unsigned long sys_sigreturn(void)
     if (copy_from_user(&regs->r15, &sframe->uc.uc_mcontext.gregs[REG_R15], sizeof(unsigned long)) <
         0)
         goto fault;
-    if (copy_from_user(&regs->rflags, &sframe->uc.uc_mcontext.gregs[REG_EFL],
-                       sizeof(unsigned long)) < 0)
+    if (copy_from_user(&rflags, &sframe->uc.uc_mcontext.gregs[REG_EFL], sizeof(unsigned long)) < 0)
         goto fault;
     if (copy_from_user(&regs->rip, &sframe->uc.uc_mcontext.gregs[REG_RIP], sizeof(unsigned long)) <
         0)
@@ -338,8 +342,9 @@ unsigned long sys_sigreturn(void)
     regs->cs = USER_CS;
     /* We are _not_ inside a system call */
     regs->int_err_code = -1UL;
-    /* Also, force interrupts, as we're returning to userspace  */
-    regs->rflags |= EFLAGS_INT_ENABLED;
+    /* Filter rflags changes */
+    regs->rflags &= ~ALLOWED_RFLAGS_SIGRET;
+    regs->rflags |= rflags & ALLOWED_RFLAGS_SIGRET;
 
     if (copy_from_user(&fpregs, &sframe->uc.uc_mcontext.fpregs, sizeof(void *)) < 0)
         goto fault;
