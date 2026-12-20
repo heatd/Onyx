@@ -241,6 +241,8 @@ static int fault_in_range(u8 *start, size_t len)
     return err;
 }
 
+int restore_fpu_safe(void *fpu_area);
+
 static int restore_fpu_sigframe(void *fpregs)
 {
     struct thread *curr = get_current_thread();
@@ -260,16 +262,23 @@ static int restore_fpu_sigframe(void *fpregs)
             irq_enable();
             err = fault_in_range(fpregs, fpu_size);
             if (err < 0)
-                return err;
+                goto out_err;
         }
         else
             break;
     }
 
-    restore_fpu(curr->fpu_area);
+    err = restore_fpu_safe(curr->fpu_area);
     pagefault_enable();
     irq_enable();
-    return 0;
+    if (err)
+    {
+    out_err:
+        memset(curr->fpu_area, 0, fpu_size);
+        /* Reset the FPU state while at it. Execution is borked. */
+        setup_fpu_area(current->thr->fpu_area);
+    }
+    return err;
 }
 
 #define ALLOWED_RFLAGS_SIGRET                                                                 \

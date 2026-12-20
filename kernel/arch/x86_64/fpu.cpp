@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016 - 2023 Pedro Falcato
+ * Copyright (c) 2016 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -15,11 +15,12 @@
 #include <onyx/x86/avx.h>
 #include <onyx/x86/control_regs.h>
 
+#include <uapi/errno.h>
 #include <uapi/user.h>
 
 DEFINE_STATIC_KEY_FALSE(avx_supported);
 
-#define EDX_EAX(var) "d"((uint32_t) (var >> 32)), "a"((uint32_t) var)
+#define EDX_EAX(var) "d"((uint32_t) ((var) >> 32)), "a"((uint32_t) (var))
 
 void do_xsave(void *address, long xcr0)
 {
@@ -40,6 +41,27 @@ void do_fxrstor(void *address)
 {
     __asm__ __volatile__("fxrstor %0" ::"m"(*(unsigned long *) address) : "memory");
 }
+
+#define EHTABLE(src, dst)       \
+    ".pushsection .ehtable\n\t" \
+    ".quad " src "\n\t"         \
+    ".quad " dst "\n\t"         \
+    ".popsection\n\t"
+
+#define do_xrstor_safe(addr, xcr0, label)                                                     \
+    ({                                                                                        \
+        __asm__ goto("%=: xrstor %0\n\t" EHTABLE("%=b", "%l3")::"m"(*(unsigned long *) addr), \
+                     EDX_EAX((unsigned long) (xcr0))                                          \
+                     : "memory"                                                               \
+                     : label);                                                                \
+    })
+
+#define do_fxrstor_safe(addr, label)                                                          \
+    ({                                                                                        \
+        __asm__ goto("%=: fxrstor %0\n\t" EHTABLE("%=b", "%l1")::"m"(*(unsigned long *) addr) \
+                     : "memory"                                                               \
+                     : label);                                                                \
+    })
 
 void do_ldmxcsr(unsigned int a)
 {
@@ -77,6 +99,17 @@ void restore_fpu(void *address)
         do_xrstor(address, AVX_XCR0_FPU | AVX_XCR0_SSE | AVX_XCR0_AVX);
     else
         do_fxrstor(address);
+}
+
+extern "C" int restore_fpu_safe(void *fpu_area)
+{
+    if (static_branch_likely(&avx_supported))
+        do_xrstor_safe(fpu_area, AVX_XCR0_FPU | AVX_XCR0_SSE | AVX_XCR0_AVX, fault);
+    else
+        do_fxrstor_safe(fpu_area, fault);
+    return 0;
+fault:
+    return -EFAULT;
 }
 
 struct fpu_area
