@@ -561,7 +561,7 @@ void signal_do_special_behaviour(int signal, struct process *task)
         task->sig->signal_group_flags &= ~SIGNAL_GROUP_STOPPED;
         task->sig->signal_group_flags |= SIGNAL_GROUP_CONT_PENDING;
         for_each_thread (task, t)
-            signal_interrupt_task(task, SIGCONT);
+            signal_interrupt_task(t, SIGCONT);
     }
     else if (sig_stop(signal))
     {
