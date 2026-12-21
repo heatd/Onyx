@@ -56,7 +56,7 @@ static unsigned long vm_prots_to_mmu(unsigned int prots)
 
 static inline void __native_tlb_invalidate_page(void *addr)
 {
-    __asm__ __volatile__("sfence.vma %0, zero" ::"r"(addr));
+    __asm__ __volatile__("sfence.vma %0, zero" :: "r"(addr) : "memory");
 }
 
 bool pte_empty(uint64_t pte)
