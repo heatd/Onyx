@@ -211,7 +211,7 @@ platform_yield:
 	*/
     msr elr_el1, lr
     /* Load a spsr with EL1h (since we're in the kernel). */
-    movk x0, #0b0101
+    mov x0, #0b0101
     msr spsr_el1, x0
 	save_regs 1
     mov x0, sp
