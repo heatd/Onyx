@@ -221,7 +221,7 @@ platform_yield:
 .type return_from_execve,@function
 return_from_execve:
     # Disable interrupts
-    csrci sstatus, 1 << 2
+    csrci sstatus, 1 << 1
     csrw sepc, a0
     mv sp, a1
 
