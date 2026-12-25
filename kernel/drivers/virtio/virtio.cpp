@@ -651,10 +651,11 @@ int virtio_probe(struct device *_dev)
             return -1;
     }
 
+    virtio_device->perform_base_virtio_initialization();
+
     assert(install_irq(device->get_intn(), virtio_handle_irq, _dev, IRQ_FLAG_REGULAR,
                        virtio_device.get_data()) == 0);
 
-    virtio_device->perform_base_virtio_initialization();
     virtio_device->perform_subsystem_initialization();
 
     virtio_device.release();
