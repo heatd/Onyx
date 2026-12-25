@@ -127,7 +127,10 @@ bool pci_device::enum_bars()
 
         u32 read_back = read(bar, sizeof(uint32_t));
 
-        if (read_back == val)
+        const bool is_64 = !(val & PCI_BAR_IO_RANGE) && PCI_BAR_GET_TYPE(val) == PCI_BAR_TYPE_64;
+
+        /* If a 64-bit BAR is 4GB or larger, only the top half has writable bits */
+        if (read_back == val && !is_64)
         {
             // Unimplemented, skip
             continue;
@@ -146,7 +149,6 @@ bool pci_device::enum_bars()
                 flags |= DEV_RESOURCE_FLAG_PREFETCHABLE;
             flags |= DEV_RESOURCE_FLAG_MEM;
 
-            bool is_64 = PCI_BAR_GET_TYPE(val) == PCI_BAR_TYPE_64;
             u32 old64 = 0;
             /* Disable the top bits if 64 */
             if (is_64)
@@ -180,6 +182,12 @@ bool pci_device::enum_bars()
         }
 
         write(val, bar, sizeof(uint32_t));
+
+        if (size == 0)
+        {
+            // Neither half has writable bits, so it's unimplemented too
+            continue;
+        }
 
         unique_ptr<dev_resource> res = make_unique<dev_resource>(addr, addr + size - 1, flags);
         if (!res)
