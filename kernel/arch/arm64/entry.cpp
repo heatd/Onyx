@@ -20,6 +20,8 @@
 #include <onyx/vdso.h>
 #include <onyx/vm.h>
 
+#include <linux/lockdep.h>
+
 extern char percpu_base;
 
 void time_init();
@@ -27,12 +29,30 @@ void riscv_cpu_init();
 void plic_init();
 extern "C" void arm64_setup_trap_handling();
 
+static union u {
+    char tmpbuf[sizeof(thread_t)] align(8);
+    thread_t init_thread;
+
+    u()
+    {
+    }
+} u1;
+
+static void init_early_thread(void)
+{
+    u1.init_thread.addr_limit = VM_KERNEL_ADDR_LIMIT;
+    u1.init_thread.id = 1;
+    lockdep_init_task(&u1.init_thread);
+    set_current_thread(&u1.init_thread);
+}
+
 extern "C" void kernel_entry(void *fdt)
 {
     write_per_cpu(__cpu_base, (unsigned long) &percpu_base);
     vm_init();
     arm64_setup_trap_handling();
 
+    init_early_thread();
     platform_serial_init();
 
     device_tree::init(fdt);
