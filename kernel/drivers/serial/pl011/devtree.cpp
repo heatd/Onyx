@@ -16,12 +16,16 @@ int pl011_dt_probe(device *fake_dev)
 
     // Find IRQ, IO resources
     auto irq_rc = dev->get_resource(DEV_RESOURCE_FLAG_IRQ);
-    if (!irq_rc)
-        return -1;
+    if (!irq_rc) {
+        pr_err("pl011: no irq resource?\n");
+        return -EIO;
+    }
 
     auto mmio_resource = dev->get_resource(DEV_RESOURCE_FLAG_MEM);
-    if (!mmio_resource)
-        return -1;
+    if (!mmio_resource) {
+        pr_err("pl011: no mem resource?\n");
+        return -EIO;
+    }
 
     volatile void *r = mmiomap((void *) mmio_resource->start(), mmio_resource->size(),
                                VM_WRITE | VM_READ | VM_NOCACHE);
