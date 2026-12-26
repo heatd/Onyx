@@ -65,7 +65,8 @@ static inline uint32_t addcarry32(uint32_t a, uint32_t b)
 
 #define ADD_CARRY_64BIT(buf, result)                                     \
     ({                                                                   \
-        result = __builtin_add_overflow(*buf, result, &result) + result; \
+        bool __carry = __builtin_add_overflow(*(buf), result, &(result)); \
+        result += __carry;                                               \
         result;                                                          \
     })
 
@@ -98,7 +99,7 @@ static inline uint32_t addcarry32(uint32_t a, uint32_t b)
 {
     uint32_t result = a + b;
 
-    if (result < (uint16_t) a)
+    if (result < a)
         result++;
 
     return result;
