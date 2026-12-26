@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022 - 2023 Pedro Falcato
+ * Copyright (c) 2022 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -7,6 +7,7 @@
  */
 
 #include <onyx/device_tree.h>
+#include <onyx/platform.h>
 #include <onyx/riscv/features.h>
 #include <onyx/riscv/intrinsics.h>
 #include <onyx/types.h>
@@ -227,6 +228,22 @@ void platform_mask_irq(unsigned int irq)
     if (!irqchip)
         return;
     irqchip->mask(irq);
+}
+
+int platform_parse_dt_int(const void *data, int len, struct irq_desc *desc)
+{
+    const fdt32_t *cells = (const fdt32_t *) data;
+    if (len != 1)
+        return -EINVAL;
+
+    desc->gsi = fdt32_to_cpu(cells[0]);
+    desc->level = true;
+    desc->active_high = true;
+    return 0;
+}
+
+void platform_apply_irqdesc(struct irq_desc *desc)
+{
 }
 
 unsigned int plic_claim()
