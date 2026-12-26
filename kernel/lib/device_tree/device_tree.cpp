@@ -141,6 +141,10 @@ void node::enumerate_resources()
         return;
     }
 
+    /* Hack! Don't panic on weird address sizes. Those are probably not MMIO resources. */
+    if (addr_cells > 2 || size_cells == 0 || size_cells > 2)
+        return;
+
     int nr_ranges = reg_len / ((addr_cells + size_cells) * sizeof(uint32_t));
     unsigned int reg_offset = 0;
     for (int i = 0; i < nr_ranges; i++)
@@ -450,18 +454,6 @@ void enumerate()
             size_cell_stack[depth] = size_cell_stack[depth - 1];
         }
 
-        // Try to fetch #address-cells and #size-cells
-
-        if (int cells = fdt_get_cells(fdt_, offset, "#address-cells"); cells > 0)
-        {
-            address_cell_stack[depth] = cells;
-        }
-
-        if (int cells = fdt_get_cells(fdt_, offset, "#size-cells"); cells > 0)
-        {
-            size_cell_stack[depth] = cells;
-        }
-
         const char *name_ = fdt_get_name(fdt_, offset, NULL);
         if (!name_)
             continue;
@@ -479,6 +471,13 @@ void enumerate()
         dev_node->address_cells = address_cell_stack[depth];
         dev_node->size_cells = size_cell_stack[depth];
         dev_node->enumerate_resources();
+
+        // Try to fetch #address-cells and #size-cells
+        if (int cells = fdt_get_cells(fdt_, offset, "#address-cells"); cells > 0)
+            address_cell_stack[depth] = cells;
+
+        if (int cells = fdt_get_cells(fdt_, offset, "#size-cells"); cells > 0)
+            size_cell_stack[depth] = cells;
 
         if (!parents[depth - 1]->children.push_back(dev_node))
             panic("Failed to allocate memory for the device tree");
