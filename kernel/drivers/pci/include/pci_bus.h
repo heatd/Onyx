@@ -229,6 +229,11 @@ public:
         parent_bridge = bridge;
     }
 
+    pci_device *get_bridge() const
+    {
+        return parent_bridge;
+    }
+
     void bind_drivers();
 
 #ifdef CONFIG_DEVICE_TREE

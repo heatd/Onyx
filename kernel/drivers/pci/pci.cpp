@@ -439,6 +439,11 @@ void pci_device::set_bar(const pci_bar &bar, unsigned int index)
 
 void pci_device::enable_busmastering()
 {
+    /* Busmastering requires any bridges to also have it enabled; otherwise DMA, etc won't go
+     * through the bridge. */
+    if (auto bridge = get_pci_bus()->get_bridge(); bridge)
+        bridge->enable_busmastering();
+
     uint32_t command_register = (uint32_t) read(PCI_REGISTER_COMMAND, sizeof(uint32_t));
     write(command_register | PCI_COMMAND_BUS_MASTER, PCI_REGISTER_COMMAND, sizeof(uint32_t));
 }
