@@ -1,0 +1,4 @@
+/build/
+/build-cov/
+/bin/
+*.profraw
