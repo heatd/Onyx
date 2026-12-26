@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016 - 2022 Pedro Falcato
+ * Copyright (c) 2016 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -17,6 +17,7 @@
 #include <onyx/init.h>
 #include <onyx/log.h>
 #include <onyx/panic.h>
+#include <onyx/platform.h>
 #include <onyx/timer.h>
 #include <onyx/vector.h>
 
@@ -297,6 +298,13 @@ uint16_t pci_device::get_intn() const
     // TODO: Separate this or something like that
 #if __x86_64__
     ioapic_set_pin(pin_to_gsi[pin].active_high, pin_to_gsi[pin].level, intn);
+#elif defined(CONFIG_DEVICE_TREE)
+    struct irq_desc desc = {
+        .gsi = intn,
+        .active_high = pin_to_gsi[pin].active_high,
+        .level = pin_to_gsi[pin].level,
+    };
+    platform_apply_irqdesc(&desc);
 #endif
     return intn;
 }
