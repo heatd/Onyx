@@ -581,6 +581,10 @@ pci_device *pci_bus::enumerate_device(const device_address &addr, pcie_allocatio
 
     dev->set_alloc(alloc);
 
+    /* If the root bus has a device tree node, it's possible we do too. Lets sniff that out. */
+    if (parent_root->get_dt_node())
+        enumerate_dt_device(dev.get());
+
     dev->init();
     auto raw_dev = dev.get();
 
@@ -605,6 +609,8 @@ pci_device *pci_bus::enumerate_device(const device_address &addr, pcie_allocatio
         if (!bus)
             panic("Out of memory allocating pci bus");
 
+        bus->set_dt_node(raw_dev->get_dt_node());
+        bus->set_bridge(raw_dev);
         bus->set_pref_window(raw_dev->bridge_has_pref_window(),
                              raw_dev->bridge_supports_64bit_prefetch());
         bus->discover();
@@ -750,15 +756,15 @@ acpi_status pci_bus::route_bus_irqs(acpi_handle bus_object)
             {
                 if (res->type == ACPI_RESOURCE_TYPE_IRQ)
                 {
-                    level = res->data.irq.polarity == 0;
-                    active_high = res->data.irq.triggering == 0;
+                    level = res->data.irq.triggering == ACPI_LEVEL_SENSITIVE;
+                    active_high = res->data.irq.polarity == ACPI_ACTIVE_HIGH;
                     gsi = res->data.irq.interrupts[it->source_index];
                     break;
                 }
                 else if (res->type == ACPI_RESOURCE_TYPE_EXTENDED_IRQ)
                 {
-                    level = res->data.extended_irq.polarity == 0;
-                    active_high = res->data.extended_irq.triggering == 0;
+                    level = res->data.extended_irq.triggering == ACPI_LEVEL_SENSITIVE;
+                    active_high = res->data.extended_irq.polarity == ACPI_ACTIVE_HIGH;
                     gsi = res->data.extended_irq.interrupts[it->source_index];
                     break;
                 }

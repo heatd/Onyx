@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 - 2025 Pedro Falcato
+ * Copyright (c) 2021 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -12,6 +12,7 @@
 
 #include <onyx/acpi.h>
 #include <onyx/dev.h>
+#include <onyx/device_tree.h>
 #include <onyx/vector.h>
 
 #include <pci/pci.h>
@@ -44,6 +45,8 @@ class pci_bus : public ::bus
 protected:
     pci_bus *parent;
     pci_root *parent_root;
+    pci_device *parent_bridge;
+    device_tree::node *dt_node;
     uint8_t nbus;
     /* What the prefetchable window of the bridge above us looks like. Not used on the root bus. */
     bool has_pref_window;
@@ -74,8 +77,8 @@ public:
     u32 window_flags(pci_resource_type type) const;
 
     pci_bus(uint8_t nbus, pci_bus *parent, pci_root *parent_root)
-        : bus{"pci"}, parent{parent}, parent_root{parent_root}, nbus{nbus}, has_pref_window{false},
-          pref_window_64bit{false}
+        : bus{"pci"}, parent{parent}, parent_root{parent_root}, parent_bridge{nullptr},
+          dt_node{nullptr}, nbus{nbus}, has_pref_window{false}, pref_window_64bit{false}
     {
         if (parent)
             parent->add_bus(this);
@@ -211,7 +214,32 @@ public:
         return true;
     }
 
+    void set_dt_node(device_tree::node *node)
+    {
+        dt_node = node;
+    }
+
+    device_tree::node *get_dt_node() const
+    {
+        return dt_node;
+    }
+
+    void set_bridge(pci_device *bridge)
+    {
+        parent_bridge = bridge;
+    }
+
     void bind_drivers();
+
+#ifdef CONFIG_DEVICE_TREE
+    void enumerate_dt_device(pci_device *dev);
+    void find_dt_device(pci_device *dev);
+#else
+    void enumerate_dt_device(pci_device *dev)
+    {
+        WARN_ON_ONCE(1);
+    }
+#endif
 };
 
 void add_bus(pci_bus *b);

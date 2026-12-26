@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 - 2025 Pedro Falcato
+ * Copyright (c) 2023 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -7,10 +7,12 @@
  */
 
 #include <onyx/arm64/gic.h>
+#include <onyx/bits.h>
 #include <onyx/dev.h>
 #include <onyx/dev_resource.h>
 #include <onyx/device_tree.h>
 #include <onyx/init.h>
+#include <onyx/platform.h>
 
 #include <onyx/hwregister.hpp>
 
@@ -33,6 +35,7 @@ public:
     void mask(unsigned int irqn);
     unsigned int claim();
     void eoi(unsigned int irqn);
+    void set_level(unsigned int irqn, bool level);
 };
 
 int gic_chip::init()
@@ -78,6 +81,15 @@ unsigned int gic_chip::claim()
 void gic_chip::eoi(unsigned int irqn)
 {
     gicc_range.write32(GICC_EOIR, irqn);
+}
+
+void gic_chip::set_level(unsigned int irqn, bool level)
+{
+    u32 icfgr = gicd_range.read32(GICD_ICFGR(irqn));
+    const u32 bitpos = ((irqn % 16) * 2) + 1;
+
+    icfgr &= ~(1U << bitpos);
+    gicd_range.write32(GICD_ICFGR(irqn), icfgr | (((u32) !level) << bitpos));
 }
 
 static gic_chip *irqchip;
@@ -135,6 +147,56 @@ void platform_mask_irq(unsigned int irq)
 {
     CHECK(irqchip != nullptr);
     irqchip->mask(irq);
+}
+
+#define INTC_FL_EDGE_LOW_TO_HIGH  (1 << 0)
+#define INTC_FL_EDGE_HIGH_TO_LOW  (1 << 1)
+#define INTC_FL_LEVEL_LOW_TO_HIGH (1 << 2)
+#define INTC_FL_LEVEL_HIGH_TO_LOW (1 << 3)
+
+int platform_parse_dt_int(const void *data, int len, struct irq_desc *desc)
+{
+    const fdt32_t *p = (fdt32_t *) data;
+    /* GIC interrupt-cells are 3-length */
+    if (len != 3)
+        return -EINVAL;
+
+    if (fdt32_to_cpu(p[0]) == 1)
+    {
+        pr_err("gic: PPIs not handled yet.\n");
+        return -EIO;
+    }
+
+    if (count_bits(fdt32_to_cpu(p[2])) != 1)
+    {
+        pr_err("gic: More than one bit set in interrupt-cells? for SPI... %x\n",
+               fdt32_to_cpu(p[2]));
+        return -EINVAL;
+    }
+
+    /* SPIs start at 32 */
+    desc->gsi = fdt32_to_cpu(p[1]) + 32;
+    switch (fdt32_to_cpu(p[2]))
+    {
+        case INTC_FL_EDGE_LOW_TO_HIGH:
+            desc->level = false;
+            break;
+        case INTC_FL_LEVEL_LOW_TO_HIGH:
+            desc->level = true;
+            break;
+        default:
+            /* We don't need to handle active low for SPIs, as it is not supported by the GIC. */
+            pr_err("gic: invalid trigger type %x for SPI %u\n", fdt32_to_cpu(p[2]),
+                   fdt32_to_cpu(p[1]));
+            return -EINVAL;
+    }
+    desc->active_high = true;
+    return 0;
+}
+
+void platform_apply_irqdesc(struct irq_desc *desc)
+{
+    irqchip->set_level(desc->gsi, desc->level);
 }
 
 unsigned int arm64_irq_claim()

@@ -21,6 +21,16 @@ int platform_allocate_msi_interrupts(unsigned int num_vectors, bool addr64,
 int platform_install_irq(unsigned int irqn, struct interrupt_handler *h);
 void platform_mask_irq(unsigned int irq);
 
+struct irq_desc
+{
+    u32 gsi;
+    bool active_high;
+    bool level;
+};
+
+int platform_parse_dt_int(const void *data, int len, struct irq_desc *desc);
+void platform_apply_irqdesc(struct irq_desc *desc);
+
 void platform_init_acpi(void);
 
 bool platform_has_msi();

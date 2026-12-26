@@ -13,6 +13,7 @@
 
 #include <onyx/compiler.h>
 #include <onyx/dev.h>
+#include <onyx/device_tree.h>
 #include <onyx/irq.h>
 #include <onyx/port_io.h>
 #include <onyx/spinlock.h>
@@ -211,6 +212,7 @@ protected:
     struct pci_irq pin_to_gsi[4];
     void *driver_data;
     pcie_allocation *alloc;
+    device_tree::node *dt_node;
 
     void find_supported_capabilities();
     int wait_for_tp(off_t cap_start);
@@ -252,9 +254,9 @@ public:
                const device_address &addr)
         : device{name, b, parent}, device_id{did_}, vendor_id{vid_}, address{addr}, pci_class_{},
           sub_class_{}, prog_if_{}, type{}, has_power_management{}, pm_cap_off{},
-          supported_power_states{}, current_power_state{}, next{}, pin_to_gsi{},
-          driver_data{}, alloc{}, msix_table{}, msix_pba{}, msix_enabled{false},
-          nr_msix_vectors{0}, msix_irqs{NULL}, msi_enabled{false}, msi_base{}, nr_msi_vectors{}
+          supported_power_states{}, current_power_state{}, next{}, pin_to_gsi{}, driver_data{},
+          alloc{}, dt_node{}, msix_table{}, msix_pba{}, msix_enabled{false}, nr_msix_vectors{0},
+          msix_irqs{NULL}, msi_enabled{false}, msi_base{}, nr_msi_vectors{}
     {
     }
 
@@ -369,6 +371,16 @@ public:
      * @param start
      */
     void assign_bar(unsigned int bar, u64 start);
+
+    void set_dt_node(device_tree::node *node)
+    {
+        dt_node = node;
+    }
+
+    device_tree::node *get_dt_node() const
+    {
+        return dt_node;
+    }
 };
 
 #define PCI_ID_DEVICE(vendor, dev, drv_data)                                                \
