@@ -41,6 +41,14 @@
     mov x1, -1
     /* orig_x0, syscall_nr */
     stp x0, x1, [sp, #272]
+    /* IRQs are off. Set sp_el0 to the current task (that's stored in pcpu
+     * data). This is a nice handy shortcut, since accessing pcpu data cheaply
+     * and atomically is very hard. */
+    mrs x0, tpidr_el1
+    ldr x1, =current_thread
+    add x0, x0, x1
+    ldr x0, [x0]
+    msr sp_el0, x0
 .endm
 
 .macro restore_regs el
@@ -197,8 +205,10 @@ arm64_context_switch:
 	/* Then we can try to put the thread */
 	mov sp, x1
 	bl finish_switch
-	restore_regs 0
-	eret
+    ldr x0, [sp, #264]
+    tst x0, #0xf
+    b.eq arm64_exception_out_el0
+    b arm64_exception_out_el1
 
 .global platform_yield
 .type platform_yield,@function
@@ -217,15 +227,21 @@ platform_yield:
     mov x0, sp
 	bl sched_schedule
 	mov sp, x0
-	restore_regs 0
-
-	eret
+    b arm64_exception_out_el1
 .cfi_endproc
 
 /* int return_from_execve(void *entry, void *stack) */
 .global return_from_execve
 .type return_from_execve,@function
 return_from_execve:
+    msr daifset, #3
+    msr elr_el1, x0
+    mov x20, x1
+    bl arm64_current_stack_top
+    /* Unwind the current sp to the top of the stack, so userspace traps after us go well. */
+    mov sp, x0
+    msr sp_el0, x20
+    msr spsr_el1, xzr
     mov x2, xzr
     mov x3, xzr
     mov x4, xzr
@@ -255,13 +271,6 @@ return_from_execve:
     mov x28, xzr
     mov x29, xzr
     mov x30, xzr
-    msr daifset, #3
-    msr elr_el1, x0
-    msr sp_el0, x1
-    msr spsr_el1, xzr
     mov x0, xzr
     mov x1, xzr
-    bl arm64_current_stack_top
-    /* Unwind the current sp to the top of the stack, so userspace traps after us go well. */
-    mov sp, x0
     eret

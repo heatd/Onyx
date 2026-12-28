@@ -29,11 +29,18 @@ static inline void mov_non_temporal(volatile Type *p, Type val)
         ___val;                                             \
     })
 
+#define mrs_stable(reg)                        \
+    ({                                         \
+        unsigned long ___val;                  \
+        __asm__("mrs %0," reg : "=r"(___val)); \
+        ___val;                                \
+    })
+
 #define REG_TTBR0  "ttbr0_el1"
 #define REG_TTBR1  "ttbr1_el1"
 #define REG_ESR    "esr_el1"
 #define REG_CNTPCT "cntvct_el0"
 #define REG_CNTFRQ "cntfrq_el0"
 
-#define dsb(mode) __asm__ __volatile__("dsb " #mode ::: "memory")
+#define dsb(mode) __asm__ __volatile__("dsb " #mode::: "memory")
 #endif

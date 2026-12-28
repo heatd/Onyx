@@ -579,8 +579,11 @@ static void sched_load_thread(struct thread *prev, struct thread *thread)
         }
     }
 
+#ifdef CONFIG_PREEMPT_COUNT_IN_THREAD
+    WARN_ON_ONCE(prev->arch_thr_info.preempt_count != thread->arch_thr_info.preempt_count);
+#endif
     spin_release(&rq->lock.dep_map, _THIS_IP_);
-    write_per_cpu(current_thread, thread);
+    set_current_thread(thread);
     spin_acquire(&rq->lock.dep_map, 0, 0, _THIS_IP_);
     spin_unlock_irqrestore(&rq->lock, irq_save_and_disable());
     errno = thread->errno_val;
@@ -1000,6 +1003,9 @@ hrtime_t sched_sleep(unsigned long ns)
 void set_current_thread(thread_t *t)
 {
     write_per_cpu(current_thread, t);
+#ifdef arch_set_current_thread
+    arch_set_current_thread(t);
+#endif
 }
 
 pid_t sys_set_tid_address(pid_t *tidptr)

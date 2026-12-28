@@ -267,4 +267,7 @@ config LTO
         tracing and possible breakage. Results in slower kernel builds.
 
         If in doubt, say N.
+
+config PREEMPT_COUNT_IN_THREAD
+    bool
 endmenu
