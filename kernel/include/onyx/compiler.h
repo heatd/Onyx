@@ -100,8 +100,8 @@ static inline uint64_t rdtsc(void)
 
 #elif defined(__aarch64__)
 
-#define write_memory_barrier() __asm__ __volatile__("" ::: "memory")
-#define read_memory_barrier()  __asm__ __volatile__("" ::: "memory")
+#define write_memory_barrier() __asm__ __volatile__("dmb oshst" ::: "memory")
+#define read_memory_barrier()  __asm__ __volatile__("dmb oshld" ::: "memory")
 
 #endif
 
