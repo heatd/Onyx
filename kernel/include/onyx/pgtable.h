@@ -73,6 +73,15 @@ static inline void set_pte_over(struct vm_area_struct *vma, unsigned long addr, 
 #define set_pte_over set_pte_over
 #endif
 
+#ifndef set_pmd_over
+static inline void set_pmd_over(struct vm_area_struct *vma, unsigned long addr, pmd_t *pmd,
+                                pmd_t val)
+{
+    set_pmd(pmd, val);
+}
+#define set_pmd_over set_pmd_over
+#endif
+
 static inline bool pte_cmpxchg(pte_t *pte, pte_t *expected, pte_t desired)
 {
     return __atomic_compare_exchange_n(&pte->pte, &expected->pte, desired.pte, false,

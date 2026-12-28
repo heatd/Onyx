@@ -84,8 +84,8 @@ static int huge_anon_pmd_write(struct vm_pf_context *ctx)
 
     phys = (u64) folio_to_phys(folio);
     folio_add_mapcount(folio);
-    /* TODO: set_pmd_over for ARM64 */
-    set_pmd(pmd, pmd_mkpmd_huge(phys, calc_pgprot(phys, ctx->page_rwx)));
+    set_pmd_over(ctx->entry, ctx->vpage, pmd,
+                 pmd_mkpmd_huge(phys, calc_pgprot(phys, ctx->page_rwx)));
 err_unlock:
     spin_unlock(lock);
     if (err == 0)

@@ -55,7 +55,6 @@ extern unsigned int arm64_paging_levels;
  * called on these struct pages. */
 #define _PAGE_SPECIAL       (1UL << 55)
 #define _PAGE_NX            (ARM64_MMU_XN | ARM64_MMU_PXN)
-#define _PAGE_HUGE          ARM64_MMU_BLOCK
 
 #define _PAGE_PROTNONE ARM64_MMU_nG
 
@@ -344,7 +343,7 @@ static inline pte_t pte_mkwrite(pte_t pte, struct vm_area_struct *vma)
 
 static inline pte_t pte_mkpte_from_huge(pmd_t pmd)
 {
-    return __pte(pmd_val(pmd) & ~_PAGE_HUGE);
+    return __pte(pmd_val(pmd) | ARM64_MMU_PAGE);
 }
 
 static inline pte_t pte_advance_addr(pte_t pte)
@@ -358,17 +357,17 @@ static inline pte_t pte_advance_addr(pte_t pte)
 
 static inline bool pud_huge(pud_t pud)
 {
-    return pud_val(pud) & _PAGE_HUGE;
+    return pud_present(pud) && !(pud_val(pud) & _PAGE_TABLE);
 }
 
 static inline bool pmd_huge(pmd_t pmd)
 {
-    return pmd_val(pmd) & _PAGE_HUGE;
+    return pmd_present(pmd) && !(pmd_val(pmd) & _PAGE_TABLE);
 }
 
 static inline pmd_t pmd_mkpmd_huge(u64 phys, pgprot_t prot)
 {
-    return __pmd(phys | pgprot_val(prot) | _PAGE_HUGE);
+    return __pmd(phys | (pgprot_val(prot) & ~_PAGE_TABLE));
 }
 
 static inline bool pud_user(pud_t pud)
@@ -446,7 +445,7 @@ static inline pte_t pte_wrprotect(pte_t pte)
 
 static inline pmd_t pmd_wrprotect(pmd_t pmd)
 {
-    return __pmd(pmd_val(pmd) | _PAGE_READONLY);
+    return __pmd((pmd_val(pmd) & ~_PAGE_DIRTY) | _PAGE_READONLY);
 }
 
 #define PGPROT_VM_MASK      (VM_READ | VM_WRITE | VM_EXEC | VM_USER)
@@ -520,6 +519,22 @@ static inline void set_pte(pte_t *pte, pte_t val)
 }
 #define set_pte set_pte
 
+static inline void set_pmd(pmd_t *pmd, pmd_t val)
+{
+    WRITE_ONCE(pmd_val(*pmd), pmd_val(val));
+    if (unlikely(pmd_present(val) && !pmd_protnone(val) && !pmd_user(val)))
+    {
+        /* Kernel PTE stores need to be fully serialized in order for the page table walker to sync
+         * up with us. Thus issue a dsb sy + isb.
+         * Note that this is not an issue for user PTEs because those are either harmless (we get a
+         * spurious fault), or we'll flush the TLB (and do this anyway).
+         */
+        dsb(sy);
+        isb();
+    }
+}
+#define set_pmd set_pmd
+
 void flush_tlb_page(struct vm_area_struct *vma, unsigned long addr);
 void flush_tlb_asid(u16 asid);
 
@@ -533,6 +548,17 @@ static inline void set_pte_over(struct vm_area_struct *vma, unsigned long addr, 
     set_pte(pte, val);
 }
 #define set_pte_over set_pte_over
+
+static inline void set_pmd_over(struct vm_area_struct *vma, unsigned long addr, pmd_t *pmd,
+                                pmd_t val)
+{
+    /* We need a BBM sequence when mapping over the pte, changing
+     * the OA */
+    set_pmd(pmd, __pmd(0));
+    flush_tlb_page(vma, addr);
+    set_pmd(pmd, val);
+}
+#define set_pmd_over set_pmd_over
 
 __END_CDECLS
 
