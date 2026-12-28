@@ -319,12 +319,12 @@ void early_walk()
 
         // Try to fetch #address-cells and #size-cells
 
-        if (int cells = fdt_get_cells(fdt_, offset, "#address-cells"); cells > 0)
+        if (int cells = fdt_get_cells(fdt_, offset, "#address-cells"); cells >= 0)
         {
             address_cell_stack[depth] = cells;
         }
 
-        if (int cells = fdt_get_cells(fdt_, offset, "#size-cells"); cells > 0)
+        if (int cells = fdt_get_cells(fdt_, offset, "#size-cells"); cells >= 0)
         {
             size_cell_stack[depth] = cells;
         }
@@ -473,10 +473,10 @@ void enumerate()
         dev_node->enumerate_resources();
 
         // Try to fetch #address-cells and #size-cells
-        if (int cells = fdt_get_cells(fdt_, offset, "#address-cells"); cells > 0)
+        if (int cells = fdt_get_cells(fdt_, offset, "#address-cells"); cells >= 0)
             address_cell_stack[depth] = cells;
 
-        if (int cells = fdt_get_cells(fdt_, offset, "#size-cells"); cells > 0)
+        if (int cells = fdt_get_cells(fdt_, offset, "#size-cells"); cells >= 0)
             size_cell_stack[depth] = cells;
 
         if (!parents[depth - 1]->children.push_back(dev_node))
