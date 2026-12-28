@@ -1082,7 +1082,8 @@ void thread_exit(void)
     /* We need to switch to the fallback page directory while we can, because
      * we don't know if the current pgd will be destroyed by some other thread.
      */
-    vm_switch_to_fallback_pgd();
+    if (!curr_thr->active_mm)
+        vm_switch_to_fallback_pgd();
 
     WRITE_ONCE(curr_thr->status, THREAD_DEAD);
 
