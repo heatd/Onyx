@@ -1350,8 +1350,8 @@ void sched_handle_preempt(bool may_softirq)
     if (curr && READ_ONCE(curr->flags) & THREAD_NEEDS_RESCHED &&
         READ_ONCE(curr->status) == THREAD_RUNNABLE) [[unlikely]]
     {
-        sched_yield();
         atomic_and_relaxed(curr->flags, ~THREAD_NEEDS_RESCHED);
+        sched_yield();
     }
 }
 
