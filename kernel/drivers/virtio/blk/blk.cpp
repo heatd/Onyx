@@ -131,7 +131,7 @@ int vdev_queue::device_io_submit(struct request *req)
 
     err = vq->try_alloc_descs(nr_sgls, pdu->table.sgl,
                               1 + (breq->type == VIRTIO_BLK_T_OUT ? req->r_nr_sgls : 0));
-    if (err)
+    if (err < 0)
         goto out_err;
 
     vq->set_completion(err, req);
