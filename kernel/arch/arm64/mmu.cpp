@@ -204,7 +204,7 @@ void paging_init()
     {
         phys_map_pt.entries[i] = (i << HUGE1GB_SHIFT) | ARM64_MMU_INNER_SHAREABLE |
                                  ARM64_MMU_BLOCK | ARM64_MMU_VALID | ARM64_MMU_AF |
-                                 MMU_PTR_ATTR_NORMAL_MEMORY;
+                                 MMU_PTR_ATTR_NORMAL_MEMORY | ARM64_MMU_XN | ARM64_MMU_PXN;
     }
 }
 
