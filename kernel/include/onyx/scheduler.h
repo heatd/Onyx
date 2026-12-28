@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016 - 2025 Pedro Falcato
+ * Copyright (c) 2016 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -23,6 +23,7 @@
 #include <onyx/rcupdate.h>
 #include <onyx/signal.h>
 #include <onyx/spinlock.h>
+#include <onyx/thread_info.h>
 
 #if __has_include(<platform/thread.h>)
 #include <platform/thread.h>
@@ -59,6 +60,9 @@ struct registers;
 
 typedef struct thread
 {
+#ifdef CONFIG_PREEMPT_COUNT_IN_THREAD
+    struct thread_info arch_thr_info;
+#endif
     unsigned long refcount;
     unsigned long canary;
     /* Put arch-independent stuff right here */
@@ -178,6 +182,9 @@ typedef struct thread
         shadow_stack = shadow_stack_base = NULL;
         shadow_stack_size = 0;
 #endif
+#ifdef CONFIG_PREEMPT_COUNT_IN_THREAD
+        arch_thr_info.preempt_count = 0;
+#endif
     }
 
     /**
@@ -200,6 +207,10 @@ typedef struct thread
 #endif
 
 } thread_t;
+
+#ifdef CONFIG_PREEMPT_COUNT_IN_THREAD
+static_assert(offsetof(struct thread, arch_thr_info) == 0, "offset needs to be 0");
+#endif
 
 #define THREAD_KERNEL        (1 << 0)
 #define THREAD_NEEDS_RESCHED (1 << 1)
@@ -230,10 +241,13 @@ thread_t *sched_create_thread(thread_callback_t callback, uint32_t flags, void *
 /* This symbol is percpu, don't use. */
 extern struct thread *current_thread;
 
+#ifndef get_current_thread
 __attribute__((pure)) static inline struct thread *get_current_thread(void)
 {
     return get_per_cpu_stable(current_thread);
 }
+#define get_current_thread get_current_thread
+#endif
 
 hrtime_t sched_sleep(unsigned long ns);
 
