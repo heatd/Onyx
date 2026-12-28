@@ -13,6 +13,7 @@
 #include <onyx/init.h>
 #include <onyx/intrinsics.h>
 #include <onyx/irq.h>
+#include <onyx/platform.h>
 #include <onyx/timer.h>
 #include <onyx/types.h>
 
@@ -165,3 +166,15 @@ void arm64_timer_init()
 }
 
 INIT_LEVEL_CORE_PLATFORM_ENTRY(arm64_timer_init);
+
+void arm64_secondary_timer_init(void)
+{
+    /* The timer interrupt is a PPI, whose enable bit is banked per CPU. install_irq() only enabled
+     * it on the boot CPU. */
+    platform_install_irq(27, nullptr);
+    platform_init_clockevents();
+
+    u64 val = mrs("cntkctl_el1");
+    val |= EL0VCTEN;
+    msr("cntkctl_el1", val);
+}

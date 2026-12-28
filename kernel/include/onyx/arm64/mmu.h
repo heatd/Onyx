@@ -8,10 +8,12 @@
 #ifndef _ONYX_ARM64_MMU_H
 #define _ONYX_ARM64_MMU_H
 
+#ifndef __ASSEMBLER__
 #include <stdbool.h>
 
 #include <onyx/compiler.h>
 #include <onyx/types.h>
+#endif
 
 #define ARM64_MMU_VALID           (1UL << 0)
 #define ARM64_MMU_TABLE           (1UL << 1)
@@ -50,8 +52,8 @@
 #define TCR_TBI1                      (1UL << 38)
 #define TCR_HA                        (1UL << 39) // Hardware access flag (investigate)
 #define TCR_HD                        (1UL << 40) // Hardware dirty flag (investigate)
-#define TCR_HPD0                      (1UL << 41) // Disable hierarchical permissions for page tables
-#define TCR_HPD1                      (1UL << 41) // Disable hierarchical permissions for page tables
+#define TCR_HPD0 (1UL << 41) // Disable hierarchical permissions for page tables
+#define TCR_HPD1 (1UL << 41) // Disable hierarchical permissions for page tables
 
 #define TCR_KERNEL_TTBR1                                                            \
     (TCR_T1SZ(48) | TCR_IRGN1_WRITE_BACK_ALLOCATE | TCR_ORGN1_WRITE_BACK_ALLOCATE | \
@@ -91,6 +93,7 @@
     (MMU_MAIR_ATTR0 | MMU_MAIR_ATTR1 | MMU_MAIR_ATTR2 | MMU_MAIR_ATTR3 | MMU_MAIR_ATTR4 | \
      MMU_MAIR_ATTR5 | MMU_MAIR_ATTR6 | MMU_MAIR_ATTR7)
 
+#ifndef __ASSEMBLER__
 __BEGIN_CDECLS
 
 struct arch_mm_address_space;
@@ -99,4 +102,5 @@ void arm64_free_asid(struct arch_mm_address_space *mm);
 void paging_load_el0(unsigned long pgd, u16 asid);
 void asid_allocate(struct arch_mm_address_space *mm, bool set);
 __END_CDECLS
+#endif
 #endif
