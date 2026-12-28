@@ -285,7 +285,7 @@ int sched_transition_to_user_thread(struct thread *thread);
 
 #define SCHED_NO_CPU_PREFERENCE (unsigned int) -1
 
-static inline bool sched_needs_resched(struct thread *thread)
+__must_check static inline bool sched_needs_resched(struct thread *thread)
 {
     return READ_ONCE(thread->flags) & THREAD_NEEDS_RESCHED;
 }
