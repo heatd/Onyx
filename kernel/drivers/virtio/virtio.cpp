@@ -483,11 +483,9 @@ void virtq_split::allocate_buffer_list(virtio_allocation_info &info)
 
 void virtq_split::put_buffer(unsigned int first_desc, bool should_notify)
 {
-    write_memory_barrier();
-
     avail->ring[avail->idx % this->queue_size] = first_desc;
+    write_memory_barrier();
     avail->idx++;
-
     write_memory_barrier();
 
     if (should_notify) [[likely]]
@@ -537,6 +535,9 @@ void virtq_split::handle_irq()
 {
     while (used->idx != last_seen_used_idx)
     {
+        /* Ordered against virtio's buffer publishing. If we observe used->idx, we must observed its
+         * used element. */
+        read_memory_barrier();
         auto &elem = used->ring[last_seen_used_idx % this->queue_size];
 
         device->handle_used_buffer(elem, this);
