@@ -22,6 +22,7 @@ void check_for_resched(struct irq_context *context)
 
 unsigned int arm64_irq_claim();
 void arm64_irq_eoi(unsigned int irqn);
+void arm64_do_ipi(unsigned int irqn);
 
 extern "C" unsigned long irq_handler(struct registers *regs)
 {
@@ -34,7 +35,15 @@ extern "C" unsigned long irq_handler(struct registers *regs)
     context.registers = regs;
     context.irq_nr = irqn;
 
-    dispatch_irq((unsigned int) irqn, &context);
+    if ((irqn & 0x3ff) < 16)
+    {
+        /* IPI! GIC injects the CPUID in [12:10]. It's kind of yucky we need this bit in "generic"
+         * arm64 IRQ code. But oh well. */
+        CHECK((irqn & ~(0b111 << 10)) == (irqn & 0x3ff));
+        arm64_do_ipi(irqn & 0x3ff);
+    }
+    else
+        dispatch_irq(irqn, &context);
     arm64_irq_eoi(irqn);
 
     /* It's implicit that irqs are enabled since we are in a handler */

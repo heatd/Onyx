@@ -48,21 +48,6 @@ extern "C" void arch_vm_init()
 {
 }
 
-namespace smp
-{
-
-void boot(unsigned int nr)
-{
-    UNIMPLEMENTED;
-}
-
-} // namespace smp
-
-void cpu_send_sync_notif(unsigned int cpu)
-{
-    UNIMPLEMENTED;
-}
-
 extern "C" int do_machine_reboot(unsigned int flags)
 {
     UNIMPLEMENTED;
@@ -90,13 +75,6 @@ void prepare_execve_exit(void *entry, void *stack)
     /* TODO: Return through the regular syscall exit path, like x86 */
     context_tracking_exit_kernel();
     return_from_execve(entry, stack);
-}
-
-void cpu_send_resched(unsigned int cpu)
-{
-    if (cpu == get_cpu_nr())
-        return;
-    UNIMPLEMENTED;
 }
 
 bool cpu_send_message(unsigned int cpu, unsigned long message, void *arg, bool should_wait)

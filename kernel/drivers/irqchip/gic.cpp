@@ -36,7 +36,39 @@ public:
     unsigned int claim();
     void eoi(unsigned int irqn);
     void set_level(unsigned int irqn, bool level);
+    void enable_cpu_interface(void);
+    void send_sgi(u32 sgi, u8 mask);
 };
+
+#define SGI_NEEDS_RESCHED 0
+#define SGI_IPI           1
+
+static u8 gic_cpu_map[CONFIG_SMP_NR_CPUS];
+
+void gic_chip::send_sgi(u32 sgi, u8 mask)
+{
+    DCHECK(sgi < 16);
+    /* Order anything we wrote previously with the IPI */
+    smp_wmb();
+    gicd_range.write32(GICD_SGIR, ((u32) mask) << 16 | sgi);
+}
+
+void gic_chip::enable_cpu_interface()
+{
+    unsigned int cpu = get_cpu_nr();
+
+    gicc_range.write32(GICC_CTLR, GICC_CTLR_ENABLE);
+    gicc_range.write32(GICC_PMR, 0xff);
+    unmask(SGI_NEEDS_RESCHED);
+    unmask(SGI_IPI);
+
+    /* GICv2 (which is the only variant we currently support) cannot handle more than 8 CPUs. Oops.
+     * How the heck was this system assembled?
+     */
+    CHECK(cpu < 8);
+    gic_cpu_map[cpu] = gicd_range.read32(GICD_ITARGETSR(0)) & 0xff;
+    pr_info("gic: cpu%u => interface mask %x\n", cpu, gic_cpu_map[cpu]);
+}
 
 int gic_chip::init()
 {
@@ -56,10 +88,8 @@ int gic_chip::init()
         gicd_range.write32(GICD_ICENABLER(irq), 0xffffffff);
 
     // Enable the CPU interface
-    gicc_range.write32(GICC_CTLR, GICC_CTLR_ENABLE);
-    gicc_range.write32(GICC_PMR, 0xff);
+    enable_cpu_interface();
     gicd_range.write32(GICD_CTLR, GICD_CTLR_ENABLE);
-
     return 0;
 }
 
@@ -197,6 +227,25 @@ int platform_parse_dt_int(const void *data, int len, struct irq_desc *desc)
 void platform_apply_irqdesc(struct irq_desc *desc)
 {
     irqchip->set_level(desc->gsi, desc->level);
+}
+
+void arm64_init_pcpu_gic(void)
+{
+    irqchip->enable_cpu_interface();
+}
+
+extern "C" void cpu_send_resched(unsigned int cpu)
+{
+    if (cpu == get_cpu_nr())
+        return;
+    if (WARN_ON(gic_cpu_map[cpu] == 0))
+        return;
+    irqchip->send_sgi(SGI_NEEDS_RESCHED, gic_cpu_map[cpu]);
+}
+
+extern "C" void cpu_send_sync_notif(unsigned int cpu)
+{
+    irqchip->send_sgi(SGI_IPI, gic_cpu_map[cpu]);
 }
 
 unsigned int arm64_irq_claim()
