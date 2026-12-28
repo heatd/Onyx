@@ -35,6 +35,8 @@ entry_point:
 
 entry:
     mrs x9, sctlr_el1
+    orr x9, x9, #(1 << 15) /* UCT: allow CTR_EL0 to be accessed from EL0 without trapping */
+    orr x9, x9, #(1 << 26) /* UCI: Allow cache maintenance (dc, ic) from EL0 */
     orr x9, x9, #(1 << 23) /* SPAN */
     orr x9, x9, #(1 << 12) /* Instruction cacheability */
     orr x9, x9, #(1 << 4)
@@ -94,6 +96,8 @@ entry:
 arm64_secondary_entry:
     /* stack at x0 */
     mrs x9, sctlr_el1
+    orr x9, x9, #(1 << 15) /* UCT: allow CTR_EL0 to be accessed from EL0 without trapping */
+    orr x9, x9, #(1 << 26) /* UCI: Allow cache maintenance (dc, ic) from EL0 */
     orr x9, x9, #(1 << 23) /* SPAN */
     orr x9, x9, #(1 << 12) /* Instruction cacheability */
     orr x9, x9, #(1 << 4)
