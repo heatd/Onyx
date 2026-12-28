@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <sys/mman.h>
 
+#include <onyx/cacheflush.h>
 #include <onyx/file.h>
 #include <onyx/filemap.h>
 #include <onyx/ioctx.h>
@@ -504,6 +505,7 @@ static void vm_obj_truncate_page(struct vm_object *obj, struct page *page, size_
     /* Zero out the truncated bit */
     u8 *start = (u8 *) PAGE_TO_VIRT(page) + offset;
     memset(start, 0, len);
+    flush_dcache_folio(page_folio(page));
 }
 
 static void vm_obj_truncate_up(struct vm_object *obj, size_t new_size)

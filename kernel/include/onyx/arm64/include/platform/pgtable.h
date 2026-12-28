@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Pedro Falcato
+ * Copyright (c) 2025 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -533,10 +533,18 @@ void tlbi_upgrade_pte_prots(struct mm_address_space *mm, unsigned long virt);
  */
 void tlbi_handle_spurious_fault_pte(struct mm_address_space *mm, unsigned long virt);
 
+void set_pte_sync_caches(pte_t val);
+void set_pmd_sync_caches(pmd_t val);
+
 static inline void set_pte(pte_t *pte, pte_t val)
 {
+    bool present_accessible = pte_present(val) && !pte_protnone(val);
+
+    if (unlikely(present_accessible && pte_exec(val) && !pte_special(val)))
+        set_pte_sync_caches(val);
+
     WRITE_ONCE(pte_val(*pte), pte_val(val));
-    if (unlikely(pte_present(val) && !pte_protnone(val) && !pte_user(val)))
+    if (unlikely(present_accessible && !pte_user(val)))
     {
         /* Kernel PTE stores need to be fully serialized in order for the page table walker to sync
          * up with us. Thus issue a dsb sy + isb.
@@ -551,6 +559,11 @@ static inline void set_pte(pte_t *pte, pte_t val)
 
 static inline void set_pmd(pmd_t *pmd, pmd_t val)
 {
+    bool present_accessible = pmd_present(val) && !pmd_protnone(val) && pmd_huge(val);
+
+    if (unlikely(present_accessible && pmd_exec(val) && !pmd_special(val)))
+        set_pmd_sync_caches(val);
+
     WRITE_ONCE(pmd_val(*pmd), pmd_val(val));
     if (unlikely(pmd_present(val) && !pmd_protnone(val) && !pmd_user(val)))
     {
