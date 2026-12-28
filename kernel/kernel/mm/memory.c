@@ -288,7 +288,7 @@ unsigned int mmu_get_clear_referenced(struct mm_address_space *mm, void *addr, s
             goto out;
         if (pte_addr(old) != (unsigned long) page_to_phys(page))
             goto out;
-        new_pte = pte_mkyoung(*ptep);
+        new_pte = pte_clear_young(*ptep);
     } while (!pte_cmpxchg(ptep, &old, new_pte));
 
     ret = 1;

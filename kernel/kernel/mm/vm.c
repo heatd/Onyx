@@ -1573,6 +1573,15 @@ static int __vm_handle_pf(struct vm_area_struct *entry, struct fault_info *info)
         vma_private(entry))
         return do_wp_page(&context);
 
+    /* Some architectures don't have HW-managed accessed bits. These will continue to fault, even if
+     * everything looks correct, while the accessed/young bit isn't set. */
+    if (pte_present(context.oldpte) && !pte_young(context.oldpte))
+    {
+        pte_t young_pte = pte_mkyoung(context.oldpte);
+        if (!pte_cmpxchg(ptep, &context.oldpte, young_pte))
+            return 0;
+        context.oldpte = young_pte;
+    }
     /* If spurious, invalidate the TLB _locally_ and retry */
     if (vm_fault_was_spurious(info, &context))
     {

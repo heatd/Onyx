@@ -326,9 +326,19 @@ static void set_pgd(pgd_t *pgd, pgd_t val)
 }
 #define set_pgd set_pgd
 
-static inline pte_t pte_mkyoung(pte_t pte)
+static inline pte_t pte_clear_young(pte_t pte)
 {
     return __pte(pte_val(pte) & ~_PAGE_ACCESSED);
+}
+
+static inline pte_t pte_mkyoung(pte_t pte)
+{
+    return __pte(pte_val(pte) | _PAGE_ACCESSED);
+}
+
+static inline bool pte_young(pte_t pte)
+{
+    return pte_val(pte) & _PAGE_ACCESSED;
 }
 
 static inline pte_t pte_mkwrite(pte_t pte, struct vm_area_struct *vma)
