@@ -147,15 +147,22 @@ void arm64_switch_mm(struct arch_mm_address_space *to)
     struct arch_mm_address_space *from;
     u64 old_ctx_id;
     u64 next_ctx_id = READ_ONCE(asid_generation) | NO_ASID;
+    unsigned long irq_flags;
+
     /* It is guaranteed that the current ASID is valid. This cannot be swept from under us. */
 
-    /* Sidestep any weird logic if this is a kernel address space. */
+    /* We cannot be migrated off while switching mm's. Normally, they irqs are off (in task
+     * switching), but there are a few oddballs that keep irqs on. Lets take that into account. */
+    irq_flags = irq_save_and_disable();
     if (to == &kernel_address_space.arch_mmu)
-        return;
+        to = NULL;
     from = get_per_cpu(loaded_mm);
     /* nothing to do if we're switching to the same address space. */
     if (from == to)
+    {
+        irq_restore(irq_flags);
         return;
+    }
 
     if (likely(to))
         next_ctx_id = to->context_id;
@@ -176,7 +183,20 @@ void arm64_switch_mm(struct arch_mm_address_space *to)
 
     if (to)
         paging_load_el0((unsigned long) to->top_pt, ctx2asid(to->context_id));
+
+    /* No user mm either in 'from' or 'to'. This means we must stop or restart TTBR0 walks. We're
+     * using TCR_EL1.EPD0 for this. Note that, when enabling it, it must come after the TTBR0 write
+     * in paging_load_el0(); it should have the corresponding correct isb barrier. If not, the CPU
+     * can speculatively load from the old page tables. */
+    if (!to || !from)
+    {
+        unsigned long tcr = mrs("tcr_el1");
+        msr("tcr_el1", from ? (tcr | TCR_EPD0) : (tcr & ~TCR_EPD0));
+        isb();
+    }
+
     write_per_cpu(loaded_mm, to);
+    irq_restore(irq_flags);
 }
 
 void arm64_free_asid(struct arch_mm_address_space *mm)
