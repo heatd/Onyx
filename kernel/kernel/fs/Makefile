@@ -4,6 +4,7 @@ fs-y:= anon_inode.o dentry.o dev.o file.o null.o partition.o pipe.o poll.o pseud
 
 include kernel/fs/ext2/Makefile
 include kernel/fs/proc/Makefile
+include kernel/fs/kernfs/Makefile
 
 include/onyx/gen/trace_%.h: trace/trace_$*.json trace/gentrace.py
 	python3 trace/gentrace.py $< include/onyx/gen/trace_$*.h kernel/fs/$*.trace.cpp

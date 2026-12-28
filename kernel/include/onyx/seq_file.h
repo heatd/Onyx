@@ -53,6 +53,23 @@ static inline bool seq_has_overflowed(struct seq_file *m)
     return m->count == m->size;
 }
 
+static inline size_t seq_get_buf(struct seq_file *m, char **buf)
+{
+    if (m->count < m->size)
+        *buf = m->buf + m->count;
+    else
+        *buf = NULL;
+    return m->size - m->count;
+}
+
+static inline void seq_commit(struct seq_file *m, int num)
+{
+    if (num < 0)
+        m->count = m->size;
+    else
+        m->count += num;
+}
+
 int seq_open(struct file *, const struct seq_operations *);
 ssize_t seq_read_iter(struct file *filp, size_t off, struct iovec_iter *iter, unsigned int flags);
 off_t seq_lseek(struct file *, off_t, int);

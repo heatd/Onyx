@@ -30,6 +30,7 @@ typedef unsigned short __uuid_t[8];
 
 #ifdef __is_onyx_kernel
 typedef __mode_t mode_t;
+typedef __mode_t umode_t;
 typedef __clockid_t clockid_t;
 typedef __dev_t dev_t;
 typedef __pid_t pid_t;
