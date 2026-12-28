@@ -63,20 +63,22 @@ __BEGIN_CDECLS
  * orders. Note that not all free pages have PAGE_BUDDY; only the ones that are directly inserted
  * into an order do. If PAGE_BUDDY, priv = order it's inserted into.
  */
-#define PAGE_BUDDY            (1 << 3)
-#define PAGE_FLAG_BUFFER      (1 << 4) /* Used by the filesystem code */
-#define PAGE_FLAG_ANON        (1 << 5)
-#define PAGE_FLAG_FILESYSTEM1 (1 << 6) /* Filesystem private flag */
-#define PAGE_FLAG_WAITERS     (1 << 7)
-#define PAGE_FLAG_UPTODATE    (1 << 8)
-#define PAGE_FLAG_WRITEBACK   (1 << 9)
-#define PAGE_FLAG_READAHEAD   (1 << 10)
-#define PAGE_FLAG_LRU         (1 << 11)
-#define PAGE_FLAG_REFERENCED  (1 << 12)
-#define PAGE_FLAG_ACTIVE      (1 << 13)
-#define PAGE_FLAG_SWAP        (1 << 14)
-#define PAGE_FLAG_RECLAIM     (1 << 15)
-#define PAGE_FLAG_HEAD        (1 << 16)
+#define PAGE_BUDDY             (1 << 3)
+#define PAGE_FLAG_BUFFER       (1 << 4) /* Used by the filesystem code */
+#define PAGE_FLAG_ANON         (1 << 5)
+#define PAGE_FLAG_FILESYSTEM1  (1 << 6) /* Filesystem private flag */
+#define PAGE_FLAG_WAITERS      (1 << 7)
+#define PAGE_FLAG_UPTODATE     (1 << 8)
+#define PAGE_FLAG_WRITEBACK    (1 << 9)
+#define PAGE_FLAG_READAHEAD    (1 << 10)
+#define PAGE_FLAG_LRU          (1 << 11)
+#define PAGE_FLAG_REFERENCED   (1 << 12)
+#define PAGE_FLAG_ACTIVE       (1 << 13)
+#define PAGE_FLAG_SWAP         (1 << 14)
+#define PAGE_FLAG_RECLAIM      (1 << 15)
+#define PAGE_FLAG_HEAD         (1 << 16)
+/* For architectures that do dcache/icache maintenance */
+#define PAGE_FLAG_DCACHE_CLEAN (1 << 17)
 
 #define PAGEFLAG_OPS(lowercase, uppercase)                                          \
     static inline void page_clear_##lowercase(struct page *page)                    \
@@ -838,6 +840,7 @@ FOLIOFLAG_OPS(locked, LOCKED);
 FOLIOFLAG_OPS(anon, ANON);
 FOLIOFLAG_OPS(buffer, BUFFER);
 FOLIOFLAG_OPS(writeback, WRITEBACK);
+FOLIOFLAG_OPS(dcache_clean, DCACHE_CLEAN);
 
 struct vm_object *page_vmobj(struct page *page);
 struct vm_object *folio_vmobj(struct folio *folio);

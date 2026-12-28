@@ -8,6 +8,7 @@
 #define DEFINE_CURRENT
 #include <onyx/block.h>
 #include <onyx/block/blk_plug.h>
+#include <onyx/cacheflush.h>
 #include <onyx/filemap.h>
 #include <onyx/gen/trace_filemap.h>
 #include <onyx/mm/page_lru.h>
@@ -381,6 +382,7 @@ ssize_t file_write_cache_unlocked(void *buffer, size_t len, struct inode *ino, s
         }
 
         filemap_mark_dirty(page, offset >> PAGE_SHIFT);
+        flush_dcache_folio(page_folio(page));
         unlock_page(page);
 
         page_unpin(page);
@@ -494,6 +496,7 @@ ssize_t filemap_write_iter(struct file *filp, size_t off, iovec_iter *iter,
         if (copied > 0)
         {
             folio_mark_dirty(folio);
+            flush_dcache_folio(folio);
             balance_dirty_pages_ratelimit(vm_obj);
         }
 

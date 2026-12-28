@@ -29,6 +29,7 @@ void time_init();
 void riscv_cpu_init();
 void plic_init();
 extern "C" void arm64_setup_trap_handling();
+extern "C" void arm64_init_caches();
 
 static union u {
     char tmpbuf[sizeof(thread_t)] align(8);
@@ -81,6 +82,7 @@ extern "C" void kernel_entry(void *fdt)
 #endif
 
     clear_user_ttbr0();
+    arm64_init_caches();
     device_tree::enumerate();
 
     smp::set_number_of_cpus(1);
