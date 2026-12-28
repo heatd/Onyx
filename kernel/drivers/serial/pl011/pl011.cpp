@@ -70,15 +70,16 @@ irqstatus_t pl011_dev::on_irq()
 
     if (istatus & UARTIMSC_RXIM)
     {
+        // Clear the RXIM IRQ reason. This must come before draining the FIFO, else we may throw
+        // away the interrupt for a byte that came in after we saw it empty.
+        write<u32>(UARTICR, UARTIMSC_RXIM);
+
         // While we have data to read (RX not empty), keep reading and doing receive_byte.
         while (!(read<u32>(UARTFR) & UARTFR_RXFE))
         {
             auto data = (u8) read<uint16_t>(UARTDR);
             receive_byte(data);
         }
-
-        // Clear the RXIM IRQ reason
-        write<u32>(UARTICR, UARTIMSC_RXIM);
     }
 
     return IRQ_HANDLED;
