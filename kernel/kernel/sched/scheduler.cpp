@@ -695,7 +695,7 @@ extern "C" void *sched_schedule(void *last_stack)
     if (sched_is_preemption_disabled())
     {
         add_per_cpu(sched_quantum, 1);
-        sched_needs_resched(curr_thread);
+        sched_should_resched();
         return last_stack;
     }
 
