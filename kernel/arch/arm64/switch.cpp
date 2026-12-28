@@ -51,7 +51,6 @@ void arch_load_thread(thread *thread, unsigned int cpu)
 void arch_load_process(process *process, thread *thread, unsigned int cpu)
 {
     vm_load_aspace(thread->get_aspace(), cpu);
-    __native_tlb_invalidate_all();
 }
 
 extern "C" [[noreturn]] void arm64_context_switch(thread *prev, unsigned char *stack);

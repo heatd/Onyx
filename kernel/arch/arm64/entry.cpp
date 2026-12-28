@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022 Pedro Falcato
+ * Copyright (c) 2022 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -9,6 +9,7 @@
 #include <libfdt.h>
 #include <stdio.h>
 
+#include <onyx/arm64/mmu.h>
 #include <onyx/device_tree.h>
 #include <onyx/init.h>
 #include <onyx/mm/kasan.h>
@@ -46,6 +47,16 @@ static void init_early_thread(void)
     set_current_thread(&u1.init_thread);
 }
 
+extern "C" void clear_user_ttbr0(void)
+{
+    /* We boot with a page table in the lower levels. We should now clear the TTBR0. */
+    msr("tcr_el1", mrs("tcr_el1") | TCR_EPD0);
+    isb();
+    msr("ttbr0_el1", 0);
+    isb();
+    __native_tlb_invalidate_all();
+}
+
 extern "C" void kernel_entry(void *fdt)
 {
     write_per_cpu(__cpu_base, (unsigned long) &percpu_base);
@@ -69,6 +80,7 @@ extern "C" void kernel_entry(void *fdt)
     kasan_init();
 #endif
 
+    clear_user_ttbr0();
     device_tree::enumerate();
 
     smp::set_number_of_cpus(1);
