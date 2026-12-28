@@ -46,6 +46,7 @@ p4d_t *p4d_alloc(pgd_t *pgd, unsigned long addr, struct mm_address_space *mm)
         return p4d;
     }
 
+    smp_wmb();
     set_pgd(pgd, pgd_mkpgd((unsigned long) p4d, __pgprot(perms)));
     increment_vm_stat(mm, page_tables_size, PAGE_SIZE);
     spin_unlock(&mm->page_table_lock);
@@ -91,6 +92,7 @@ pud_t *pud_alloc(p4d_t *p4d, unsigned long addr, struct mm_address_space *mm)
         return pud;
     }
 
+    smp_wmb();
     set_p4d(p4d, p4d_mkp4d((unsigned long) pud, __pgprot(perms)));
     increment_vm_stat(mm, page_tables_size, PAGE_SIZE);
     spin_unlock(&mm->page_table_lock);
@@ -137,6 +139,7 @@ pmd_t *pmd_alloc(pud_t *pud, unsigned long addr, struct mm_address_space *mm)
         return pmd;
     }
 
+    smp_wmb();
     set_pud(pud, pud_mkpud((unsigned long) pmd, __pgprot(perms)));
     increment_vm_stat(mm, page_tables_size, PAGE_SIZE);
     spin_unlock(&mm->page_table_lock);
@@ -183,6 +186,7 @@ pte_t *pte_alloc(pmd_t *pmd, unsigned long addr, struct mm_address_space *mm)
         return pte;
     }
 
+    smp_wmb();
     set_pmd(pmd, pmd_mkpmd((unsigned long) pte, __pgprot(perms)));
     increment_vm_stat(mm, page_tables_size, PAGE_SIZE);
     inc_page_stat(phys_to_page((unsigned long) pte), NR_PTES);
@@ -1620,6 +1624,7 @@ pte_t *split_huge_pmd(pmd_t *pmd, struct vm_area_struct *vma, unsigned long addr
     set_pmd(pmd, __pmd(0));
     /* and invalidate TLBs. */
     mmu_invalidate_range(addr & -PMD_SIZE, 1, mm);
+    smp_wmb();
     set_pmd(pmd, pmd_mkpmd((unsigned long) pte, __pgprot(USER_PGTBL)));
     increment_vm_stat(mm, page_tables_size, PAGE_SIZE);
     inc_page_stat(phys_to_page((unsigned long) pte), NR_PTES);
