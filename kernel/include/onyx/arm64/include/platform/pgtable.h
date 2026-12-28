@@ -310,9 +310,19 @@ static inline bool pte_write(pte_t pte)
     return !(pte_val(pte) & _PAGE_READONLY);
 }
 
+static inline bool pte_user_exec(pte_t pte)
+{
+    return (pte_val(pte) & (_PAGE_USER | ARM64_MMU_XN)) == _PAGE_USER;
+}
+
+static inline bool pte_kernel_exec(pte_t pte)
+{
+    return (pte_val(pte) & (_PAGE_USER | ARM64_MMU_PXN)) == 0;
+}
+
 static inline bool pte_exec(pte_t pte)
 {
-    return !(pte_val(pte) & _PAGE_NX);
+    return pte_user_exec(pte) || pte_kernel_exec(pte);
 }
 
 static inline bool pte_dirty(pte_t pte)
@@ -380,9 +390,19 @@ static inline bool pud_write(pud_t pud)
     return !(pud_val(pud) & _PAGE_READONLY);
 }
 
+static inline bool pud_user_exec(pud_t pud)
+{
+    return (pud_val(pud) & (_PAGE_USER | ARM64_MMU_XN)) == _PAGE_USER;
+}
+
+static inline bool pud_kernel_exec(pud_t pud)
+{
+    return (pud_val(pud) & (_PAGE_USER | ARM64_MMU_PXN)) == 0;
+}
+
 static inline bool pud_exec(pud_t pud)
 {
-    return !(pud_val(pud) & _PAGE_NX);
+    return pud_user_exec(pud) || pud_kernel_exec(pud);
 }
 
 static inline bool pud_dirty(pud_t pud)
@@ -410,9 +430,19 @@ static inline bool pmd_write(pmd_t pmd)
     return !(pmd_val(pmd) & _PAGE_READONLY);
 }
 
+static inline bool pmd_user_exec(pmd_t pmd)
+{
+    return (pmd_val(pmd) & (_PAGE_USER | ARM64_MMU_XN)) == _PAGE_USER;
+}
+
+static inline bool pmd_kernel_exec(pmd_t pmd)
+{
+    return (pmd_val(pmd) & (_PAGE_USER | ARM64_MMU_PXN)) == 0;
+}
+
 static inline bool pmd_exec(pmd_t pmd)
 {
-    return !(pmd_val(pmd) & _PAGE_NX);
+    return pmd_user_exec(pmd) || pmd_kernel_exec(pmd);
 }
 
 static inline bool pmd_dirty(pmd_t pmd)
