@@ -59,6 +59,8 @@ void io_queue::set_pending()
         block_queue_pending_io_queue(this);
 }
 
+/* Try again in 5ms */
+#define IO_FAILURE_RESTART_MS 5
 /**
  * @brief Set the failed submit flag
  *
@@ -66,6 +68,7 @@ void io_queue::set_pending()
 void io_queue::set_failed_submit()
 {
     __atomic_fetch_or(&flags_, IO_QUEUE_FAILED_SUBMIT, __ATOMIC_RELAXED);
+    queue_delayed_work(system_percpu_wq, &queue_restart, IO_FAILURE_RESTART_MS);
 }
 
 /**
@@ -107,7 +110,10 @@ void io_queue::__restart_queue()
 {
     if (pull_sq() == 0)
     {
-        clear_failed_submit();
+        if (list_is_empty(&req_list_))
+            clear_failed_submit();
+        else
+            set_failed_submit();
         return;
     }
 
@@ -148,4 +154,11 @@ void io_queue::submit_batch(struct list_head *req_list, u32 nr_reqs)
     list_splice_tail_init(req_list, &req_list_);
     if (nr_entries_ - used_entries_ > 0)
         __restart_queue();
+}
+
+void io_queue::io_queue_do_restart(struct work_struct *work)
+{
+    struct io_queue *queue = container_of(work, struct io_queue, queue_restart.work);
+
+    queue->restart_sq();
 }
