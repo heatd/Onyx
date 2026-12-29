@@ -22,8 +22,8 @@ entry_point:
     /* Header time! */
     b entry
     /* Code 1 - unused */
-    .quad 0
-    .quad 0
+    .long 0
+    .quad PHYS_BASE
     .quad __kernel_size
     .quad (1 << 3) /* flags. bit 3 = anywhere in physical memory, 2MB aligned */
     /* Reserved */
