@@ -304,7 +304,7 @@ static int vmo_purge_pages(unsigned long start, unsigned long end,
             /* Only bother unmapping if mapped. It's likely that if they were mapped, we dealt with
              * them earlier. */
             if (unlikely(page_mapcount(old_p) > 0))
-                vmo->unmap_page(old_p->pageoff << PAGE_SHIFT);
+                vmo->unmap_folio(page_folio(old_p));
             if (unlikely(page_test_clear_dirty(old_p)))
                 filemap_unaccount_dirty(old_p, vmo);
 
@@ -339,24 +339,6 @@ static inline void vm_obj_assert_interval_tree(size_t pgoff, struct vm_area_stru
            vma->vm_objhead.end == (vma->vm_offset >> PAGE_SHIFT) + vma_pages(vma) - 1);
 }
 
-/**
- * @brief Unmaps a single page from every mapping
- *
- * @param offset Offset of the page
- */
-void vm_object::unmap_page(size_t offset)
-{
-    scoped_lock g{mapping_lock};
-    struct vm_area_struct *vma;
-    offset >>= PAGE_SHIFT;
-    for_intervals_in_range(&mappings, vma, struct vm_area_struct, vm_objhead, offset, offset)
-    {
-        vm_obj_assert_interval_tree(offset, vma);
-        vm_mmu_unmap(vma->vm_mm, (void *) (vma->vm_start + (offset << PAGE_SHIFT) - vma->vm_offset),
-                     1, vma);
-    }
-}
-
 static void unmap_vma_file_range(struct vm_area_struct *vma, size_t begin_pgoff, size_t end_pgoff)
 {
     unsigned long unmap_begin, unmap_end;
@@ -366,7 +348,28 @@ static void unmap_vma_file_range(struct vm_area_struct *vma, size_t begin_pgoff,
     vma_end_pgoff = vma_begin_pgoff + vma_pages(vma);
     unmap_begin = vma->vm_start + (cul::max(vma_begin_pgoff, begin_pgoff) << PAGE_SHIFT);
     unmap_end = vma->vm_start + ((min(vma_end_pgoff, end_pgoff + 1)) << PAGE_SHIFT);
-    vm_mmu_unmap(vma->vm_mm, (void *) unmap_begin, (unmap_end - unmap_begin) >> PAGE_SHIFT, vma);
+    zap_page_range(unmap_begin, unmap_end, vma);
+}
+
+/**
+ * @brief Unmaps a single folio from every mapping
+ *
+ * @param folio folio to be unmapped
+ */
+void vm_object::unmap_folio(struct folio *folio)
+{
+    unsigned long offset = folio_offset(folio) >> PAGE_SHIFT;
+    struct vm_area_struct *vma;
+    unsigned long end_pgoff;
+
+    end_pgoff = offset + folio_nr_pages(folio) - 1;
+    scoped_lock g{mapping_lock};
+
+    for_intervals_in_range(&mappings, vma, struct vm_area_struct, vm_objhead, offset, end_pgoff)
+    {
+        vm_obj_assert_interval_tree(offset, vma);
+        unmap_vma_file_range(vma, offset, end_pgoff);
+    }
 }
 
 extern "C" void unmap_mapping_range(struct vm_object *mapping, loff_t begin, loff_t len,
@@ -387,18 +390,6 @@ extern "C" void unmap_mapping_range(struct vm_object *mapping, loff_t begin, lof
         unmap_vma_file_range(vma, begin_pgoff, end_pgoff);
     }
     spin_unlock(&mapping->mapping_lock);
-}
-
-void vm_obj_try_to_unmap(struct vm_object *obj, struct page *page)
-{
-    scoped_lock g{obj->mapping_lock};
-    size_t offset = page->pageoff;
-    struct vm_area_struct *vma;
-    for_intervals_in_range(&obj->mappings, vma, struct vm_area_struct, vm_objhead, offset, offset)
-    {
-        vm_obj_assert_interval_tree(offset, vma);
-        try_to_unmap_one(page, vma, (vma->vm_start + (offset << PAGE_SHIFT) - vma->vm_offset));
-    }
 }
 
 /**

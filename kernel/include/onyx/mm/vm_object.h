@@ -119,11 +119,11 @@ struct vm_object
     ~vm_object();
 
     /**
-     * @brief Unmaps a single page from every mapping
+     * @brief Unmaps a single folio from every mapping
      *
-     * @param offset Offset of the page
+     * @param folio folio to be unmapped
      */
-    void unmap_page(size_t offset);
+    void unmap_folio(struct folio *folio);
 
     template <typename Callable>
     bool for_every_mapping(Callable c)
