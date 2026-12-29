@@ -62,11 +62,15 @@ retry:
             return -ENOMEM;
         folio->owner = ino->i_pages;
         folio->pageoff = pgoff;
+        /* Grab a reference for ourselves. We can't rely on it being a valid folio after
+         * vmo_add_page_safe, in case truncation/reclaim happens to race with us. */
+        folio_get(folio);
         /* Add it in... */
         struct page *p2 =
             vmo_add_page_safe(pgoff << PAGE_SHIFT, folio_to_page(folio), ino->i_pages);
         if (!p2)
         {
+            folio_put(folio);
             folio_put(folio);
             return -ENOMEM;
         }
@@ -74,12 +78,13 @@ retry:
         if (folio_to_page(folio) == p2)
         {
             inc_folio_stat(folio, NR_FILE);
-            folio_get(folio);
             folio_add_lru(folio);
         }
         else
+        {
+            folio_put(folio);
             folio = page_folio(p2);
-
+        }
         /* Added! Just not up to date... */
     }
     else if (flags & FIND_PAGE_ACTIVATE)
