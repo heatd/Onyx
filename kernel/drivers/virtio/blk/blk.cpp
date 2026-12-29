@@ -83,6 +83,8 @@ static void vdev_map_request(struct sg_table *table, struct request *req,
 
     sg_set_buf(sg, &pdu->request, sizeof(pdu->request));
     sg = sg_next(sg);
+    if ((req->r_flags & BIO_REQ_OP_MASK) == BIO_REQ_FLUSH_OP)
+        goto tail;
     for_every_bio(req, [&](struct bio_req *bio) {
         for_every_page_iov_in_bio(bio, [&](page_iov *iov) -> bool {
             sg_set_page(sg, iov->page, iov->length, iov->page_off);
@@ -90,6 +92,7 @@ static void vdev_map_request(struct sg_table *table, struct request *req,
             return true;
         });
     });
+tail:
     sg_set_buf(sg, &pdu->tail, sizeof(pdu->tail));
 }
 
@@ -109,14 +112,15 @@ int vdev_queue::device_io_submit(struct request *req)
     u8 op;
 
     pdu = request_to_pdu(req);
-    nr_sgls = req->r_nr_sgls + 2;
+    op = req->r_flags & BIO_REQ_OP_MASK;
+    /* Flushes carry a dummy bio_vec, see blkdev_issue_flush() */
+    nr_sgls = (op == BIO_REQ_FLUSH_OP ? 0 : req->r_nr_sgls) + 2;
 
     err = sg_alloc_table(&pdu->table, nr_sgls, GFP_ATOMIC);
     if (err)
         return err;
 
     vdev_map_request(&pdu->table, req, pdu);
-    op = req->r_flags & BIO_REQ_OP_MASK;
     breq = &pdu->request;
     btail = &pdu->tail;
 
