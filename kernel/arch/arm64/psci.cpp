@@ -210,4 +210,4 @@ void psci_init(void)
     device_tree::register_driver(&psci_driver);
 }
 
-INIT_LEVEL_CORE_KERNEL_ENTRY(psci_init);
+INIT_LEVEL_CORE_INIT_ENTRY(psci_init);
