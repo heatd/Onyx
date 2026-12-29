@@ -641,6 +641,10 @@ int filemap_writepages(struct inode *inode,
         /* Start the next iteration from the following page */
         start = pageoff + 1;
 
+        /* The page may have been redirtied under writeback. We can't skip it if syncing. */
+        if (wpinfo->flags & WRITEPAGES_SYNC)
+            page_wait_writeback(page);
+
         if (page_flag_set(page, PAGE_FLAG_WRITEBACK) || !page_flag_set(page, PAGE_FLAG_DIRTY))
         {
             unlock_page(page);

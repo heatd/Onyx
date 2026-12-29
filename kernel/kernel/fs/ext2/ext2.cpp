@@ -713,6 +713,7 @@ static int ext2_reconfigure_sb(struct superblock *sb_, unsigned int sb_flags)
     if (sb_flags & SB_RDONLY)
     {
         /* We're being remounted read-only. Make sure to properly (re)store the s_state. */
+        sync_filesystem(sb_);
         sb->sb->s_state = sb->sb_state;
     }
     else

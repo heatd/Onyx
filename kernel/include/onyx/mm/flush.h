@@ -18,14 +18,16 @@
 
 struct inode;
 struct blockdev;
+struct superblock;
 
 /* Keep C APIs here */
 
+__BEGIN_CDECLS
 void flush_init(void);
 void flush_add_inode(struct inode *ino);
 void flush_remove_inode(struct inode *ino);
 void flush_do_sync(void);
-
+void sync_filesystem(struct superblock *sb);
 #define WB_FLAG_SYNC (1 << 0)
 
 void balance_dirty_pages(struct vm_object *obj);
@@ -36,6 +38,8 @@ static inline void balance_dirty_pages_ratelimit(struct vm_object *vmobj)
     if (!curr || curr->nr_dirtied >= curr->nr_dirtied_pause)
         balance_dirty_pages(vmobj);
 }
+
+__END_CDECLS
 
 #ifdef __cplusplus
 
@@ -103,7 +107,13 @@ public:
     void run();
     void add_inode(struct inode *ino);
     void remove_inode(struct inode *ino);
-    void sync(unsigned int flags);
+
+    struct writeback_opts
+    {
+        unsigned int flags;
+        struct superblock *sb;
+    };
+    void sync(const struct writeback_opts &opts);
     void end_inode_writeback(struct inode *ino);
 
     static writeback_dev *from_list_head(struct list_head *l)

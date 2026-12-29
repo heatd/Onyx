@@ -225,5 +225,7 @@ u64 bdev_get_size(struct blockdev *bdev);
  */
 int blkdev_issue_flush(struct blockdev *bdev);
 
+int bdev_sync(struct blockdev *bdev);
+
 __END_CDECLS
 #endif

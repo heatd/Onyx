@@ -140,6 +140,8 @@ static void sb_reap_inodes(struct superblock *sb)
 int sb_generic_shutdown(struct superblock *sb)
 {
     WARN_ON(!sb->s_root);
+
+    sync_filesystem(sb);
     dentry_shrink_subtree(sb->s_root);
     WARN_ON(sb->s_root->d_ref != 1);
     dput(sb->s_root);
@@ -152,7 +154,10 @@ void sb_shutdown(struct superblock *sb)
 {
     sb->s_ops->shutdown(sb);
     if (sb->s_bdev)
+    {
+        bdev_sync(sb->s_bdev);
         bdev_release(sb->s_bdev);
+    }
 
     shrinker_unregister(&sb->s_shrinker);
     WARN_ON(!list_is_empty(&sb->s_inodes));
