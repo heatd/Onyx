@@ -814,7 +814,7 @@ void blk_end_plug(struct blk_plug *plug)
     }
 }
 
-static int bdev_sync(struct blockdev *bdev)
+int bdev_sync(struct blockdev *bdev)
 {
     int st;
     struct writepages_info info;
@@ -828,7 +828,7 @@ static int bdev_sync(struct blockdev *bdev)
         return st;
     }
 
-    return 0;
+    return blkdev_issue_flush(bdev);
 }
 
 /**

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019 - 2025 Pedro Falcato
+ * Copyright (c) 2019 - 2026 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -14,6 +14,7 @@
 #include <onyx/gen/trace_writeback.h>
 #include <onyx/mm/flush.h>
 #include <onyx/scheduler.h>
+#include <onyx/superblock.h>
 #include <onyx/vfs.h>
 
 /* Brief comment on lock ordering in this file:
@@ -122,8 +123,9 @@ void writeback_dev::end_inode_writeback(struct inode *ino)
     unlock();
 }
 
-void writeback_dev::sync(unsigned int flags)
+void writeback_dev::sync(const struct writeback_opts &opts)
 {
+    struct inode *ino, *next;
     DEFINE_LIST(io_list);
     TRACE_EVENT_DURATION(wb_wbdev_run);
     lock();
@@ -132,29 +134,32 @@ void writeback_dev::sync(unsigned int flags)
      * We'll then work with that *without the lock*. Dirtying inode code will avoid
      * putting I_WRITEBACK inodes into the dirty_inodes list, which saves our bacon here.
      */
-    list_for_every (&dirty_inodes)
+    list_for_each_entry_safe (ino, next, &dirty_inodes, i_dirty_inode_node)
     {
-        struct inode *ino = container_of(l, struct inode, i_dirty_inode_node);
         scoped_lock g{ino->i_lock};
         DCHECK(!(ino->i_flags & I_WRITEBACK));
         DCHECK(ino->i_flags & (I_DIRTY | I_DATADIRTY));
-        ino->i_flags |= I_WRITEBACK;
+
+        if (!opts.sb || opts.sb == ino->i_sb)
+        {
+            list_remove(&ino->i_dirty_inode_node);
+            list_add_tail(&ino->i_dirty_inode_node, &io_list);
+            ino->i_flags |= I_WRITEBACK;
+        }
     }
 
-    list_move(&io_list, &dirty_inodes);
-    DCHECK(list_is_empty(&dirty_inodes));
-    /* dirty_inodes is now empty, all inodes are I_WRITEBACK. I_WRITEBACK inodes will not go away.
+    /* Relevant dirty inodes are collected, these inodes are I_WRITEBACK. I_WRITEBACK inodes will
+     * not go away.
      */
     unlock();
 
     /* Now do writeback */
-    list_for_every_safe (&io_list)
+    list_for_each_entry_safe (ino, next, &io_list, i_dirty_inode_node)
     {
-        struct inode *ino = container_of(l, struct inode, i_dirty_inode_node);
         DCHECK(ino->i_flags & I_WRITEBACK);
 
         list_remove(&ino->i_dirty_inode_node);
-        writeback_inode(ino, flags);
+        writeback_inode(ino, opts.flags);
         end_inode_writeback(ino);
     }
 }
@@ -165,7 +170,7 @@ void writeback_dev::run()
     while (true)
     {
         if (!list_is_empty(&dirty_inodes))
-            sync(0);
+            sync(writeback_opts{});
 
         /* This (implicit) memory barrier pairs with the wakeup. Either waking observes us in S
          * state, or we observe the wakeup conditions. */
@@ -279,8 +284,75 @@ void flush_do_sync()
     list_for_every (&flush::wbdev_list)
     {
         flush::writeback_dev *wbdev = flush::writeback_dev::from_list_head(l);
-        wbdev->sync(WB_FLAG_SYNC);
+        wbdev->sync(flush::writeback_dev::writeback_opts{WB_FLAG_SYNC, nullptr});
     }
+}
+
+static void sync_inodes_sb(struct superblock *sb)
+{
+    struct inode *inode, *prev = nullptr;
+    struct writepages_info info;
+
+    info.start = 0;
+    info.end = ULONG_MAX;
+    info.flags = WRITEPAGES_SYNC;
+
+    spin_lock(&sb->s_ilock);
+    list_for_each_entry (inode, &sb->s_inodes, i_sb_list_node)
+    {
+        spin_lock(&inode->i_lock);
+        /* Bail early if nothing interesting seems to be happening. */
+        if (inode->i_flags & I_FREEING ||
+            !(inode->i_flags & (I_DIRTYALL | I_WRITEBACK) ||
+              inode->i_pages->vm_pages.mark_is_set(FILEMAP_MARK_DIRTY) ||
+              inode->i_pages->vm_pages.mark_is_set(FILEMAP_MARK_WRITEBACK)))
+        {
+            spin_unlock(&inode->i_lock);
+            continue;
+        }
+
+        /* This holds our place in the inodes list. It will not be removed as long as we have a
+         * reference to the inode, so only drop it once we've moved on to the next one. */
+        inode_ref(inode);
+        spin_unlock(&inode->i_lock);
+        spin_unlock(&sb->s_ilock);
+
+        if (prev)
+            inode_unref(prev);
+        prev = inode;
+
+        /* Wait for ongoing flushing work */
+        inode_wait_writeback(inode);
+        /* Wait for ongoing writeback on the actual pages, and handle whatever was redirtied in the
+         * meantime. Leave the dirty flags alone, the inode may be in dirty_inodes. */
+        filemap_writepages(inode, &info);
+        if (inode->i_flags & I_DIRTY && sb->s_ops->flush_inode)
+            sb->s_ops->flush_inode(inode, true);
+        spin_lock(&sb->s_ilock);
+    }
+
+    spin_unlock(&sb->s_ilock);
+    if (prev)
+        inode_unref(prev);
+}
+
+void sync_filesystem(struct superblock *sb)
+{
+    struct blockdev *bdev = sb->s_bdev;
+
+    /* Bah. We love special casing. */
+    if (!bdev)
+        return;
+
+    auto wbdev = bdev->wbdev.get();
+    DCHECK(wbdev);
+
+    /* First sync-writeback all dirty inodes belonging to the superblock */
+    wbdev->sync(flush::writeback_dev::writeback_opts{WB_FLAG_SYNC, sb});
+    /* Wait for ongoing writeback */
+    sync_inodes_sb(sb);
+    /* Then sync the bdev */
+    bdev_sync(bdev);
 }
 
 void sys_sync()
