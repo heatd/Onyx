@@ -133,7 +133,7 @@ static int filemap_do_readahead(struct inode *inode, struct readahead_state *ra_
         }
 
         if (pgoff + i == mark)
-            page->flags |= PAGE_FLAG_READAHEAD;
+            page_set_readahead(page);
         DCHECK(page_locked(page));
 
         page_unref(page);
