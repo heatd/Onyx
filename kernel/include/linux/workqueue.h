@@ -32,6 +32,10 @@ struct work_struct
 struct delayed_work
 {
     struct work_struct work;
+    struct timer_list timer;
+
+    struct workqueue_struct *wq;
+    int cpu;
 };
 
 extern struct workqueue_struct *system_long_wq, *system_wq, *system_percpu_wq,
@@ -40,10 +44,18 @@ extern struct workqueue_struct *system_long_wq, *system_wq, *system_percpu_wq,
 #define WORK_CPU_UNBOUND (-1)
 
 bool queue_work_on(int cpu, struct workqueue_struct *wq, struct work_struct *work);
+bool queue_delayed_work_on(int cpu, struct workqueue_struct *wq,
+    struct delayed_work *work, unsigned long delay);
 
 static inline bool queue_work(struct workqueue_struct *wq, struct work_struct *work)
 {
     return queue_work_on(WORK_CPU_UNBOUND, wq, work);
+}
+
+static inline bool queue_delayed_work(struct workqueue_struct *wq, struct delayed_work *dwork,
+    unsigned long delay)
+{
+    return queue_delayed_work_on(WORK_CPU_UNBOUND, wq, dwork, delay);
 }
 
 static inline void schedule_work(struct work_struct *work)
@@ -58,6 +70,16 @@ do {                            \
 } while (0)
 
 #define INIT_WORK_ONSTACK(work, workfn) INIT_WORK(work, workfn)
+
+void delayed_work_expire(struct clockevent *ev);
+
+#define INIT_DELAYED_WORK(dwork, workfn)                                      \
+    do                                                                        \
+    {                                                                         \
+        INIT_WORK(&(dwork)->work, workfn);                                    \
+        clockevent_init(&(dwork)->timer.clock_event, delayed_work_expire, 0); \
+    } while (0)
+
 
 bool flush_work(struct work_struct *work);
 

@@ -295,16 +295,11 @@ static void pool_queue_work(struct pool_workqueue *pwq, struct work_struct *work
         wake_pool(pool);
 }
 
-bool queue_work_on(int cpu, struct workqueue_struct *wq, struct work_struct *work)
+static void __queue_work_on(int cpu, struct workqueue_struct *wq, struct work_struct *work)
 {
     struct pool_workqueue *pwq;
     struct worker_pool *pool;
     unsigned long irq_flags;
-
-    /* Check if someone queued this work before. */
-    if (!test_and_set(&work->data, WORK_DATA_QUEUED))
-        return false;
-
     irq_flags = irq_save_and_disable();
 
     pwq = queue_pick_pwq(wq, cpu);
@@ -319,6 +314,65 @@ bool queue_work_on(int cpu, struct workqueue_struct *wq, struct work_struct *wor
         pool_queue_inactive(pwq, work);
     spin_unlock(&pool->lock);
     irq_restore(irq_flags);
+}
+
+bool queue_work_on(int cpu, struct workqueue_struct *wq, struct work_struct *work)
+{
+    /* Check if someone queued this work before. */
+    if (!test_and_set(&work->data, WORK_DATA_QUEUED))
+        return false;
+
+    __queue_work_on(cpu, wq, work);
+    return true;
+}
+
+void delayed_work_expire(struct clockevent *ev)
+{
+    struct timer_list *timer = container_of(ev, struct timer_list, clock_event);
+    struct delayed_work *dwork = container_of(timer, struct delayed_work, timer);
+
+    __queue_work_on(dwork->cpu, dwork->wq, &dwork->work);
+}
+
+static void __queue_delayed_work_on(int cpu, struct workqueue_struct *wq, struct delayed_work *work,
+                                    unsigned long delay)
+{
+    struct work_struct *w = &work->work;
+
+    WARN_ON_ONCE(work->timer.clock_event.callback != delayed_work_expire);
+
+    /* No delay? just queue it */
+    if (!delay)
+    {
+        __queue_work_on(cpu, wq, w);
+        return;
+    }
+
+    work->cpu = cpu;
+    work->wq = wq;
+    work->timer.clock_event.deadline = clocksource_get_time() + (delay * NS_PER_MS);
+    /* Note: ideally we would like to expire this timer on the actual target CPU. However, that's
+     * currently not possible. Because of that, a quick check for the workqueue's unboundness can
+     * tell us the correct CPU target in cases where WORK_CPU_UNBOUND was specified. */
+    if (work->cpu == WORK_CPU_UNBOUND)
+    {
+        /* Yuck! If the caller specified a CPU, this will result in timers firing on this CPU, and
+         * then work getting submitted cross-CPU. Not fun. */
+        if (!(wq->flags & WQ_UNBOUND))
+            work->cpu = get_cpu_nr();
+    }
+
+    timer_queue_clockevent(&work->timer.clock_event);
+}
+
+bool queue_delayed_work_on(int cpu, struct workqueue_struct *wq, struct delayed_work *work,
+                           unsigned long delay)
+{
+    struct work_struct *w = &work->work;
+    /* Check if someone queued this work before. */
+    if (!test_and_set(&w->data, WORK_DATA_QUEUED))
+        return false;
+    __queue_delayed_work_on(cpu, wq, work, delay);
     return true;
 }
 

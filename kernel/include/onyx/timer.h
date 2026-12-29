@@ -113,10 +113,11 @@ struct timer
     void (*on_event)(void);
 };
 
+__BEGIN_CDECLS
 struct timer *platform_get_timer(void);
 void timer_queue_clockevent(struct clockevent *ev);
 void timer_handle_events(struct timer *t);
-
+__END_CDECLS
 static inline bool clockevent_active(struct clockevent *ev)
 {
     return READ_ONCE(ev->timer) != NULL;
