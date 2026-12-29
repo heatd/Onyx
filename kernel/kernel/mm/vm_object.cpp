@@ -345,9 +345,15 @@ static void unmap_vma_file_range(struct vm_area_struct *vma, size_t begin_pgoff,
     size_t vma_begin_pgoff = vma->vm_offset >> PAGE_SHIFT;
     size_t vma_end_pgoff;
 
-    vma_end_pgoff = vma_begin_pgoff + vma_pages(vma);
-    unmap_begin = vma->vm_start + (cul::max(vma_begin_pgoff, begin_pgoff) << PAGE_SHIFT);
-    unmap_end = vma->vm_start + ((min(vma_end_pgoff, end_pgoff + 1)) << PAGE_SHIFT);
+    vma_end_pgoff = vma_begin_pgoff + vma_pages(vma) - 1;
+
+    /* Clamp begin and end pgoffs to whatever our VMA's pgoffs are. */
+    begin_pgoff = cul::max(vma_begin_pgoff, begin_pgoff);
+    end_pgoff = cul::min(vma_end_pgoff, end_pgoff);
+
+    vm_obj_assert_interval_tree(begin_pgoff, vma);
+    unmap_begin = vma->vm_start + ((begin_pgoff - vma_begin_pgoff) << PAGE_SHIFT);
+    unmap_end = vma->vm_start + ((end_pgoff - vma_begin_pgoff + 1) << PAGE_SHIFT);
     zap_page_range(unmap_begin, unmap_end, vma);
 }
 
@@ -367,7 +373,6 @@ void vm_object::unmap_folio(struct folio *folio)
 
     for_intervals_in_range(&mappings, vma, struct vm_area_struct, vm_objhead, offset, end_pgoff)
     {
-        vm_obj_assert_interval_tree(offset, vma);
         unmap_vma_file_range(vma, offset, end_pgoff);
     }
 }
@@ -377,7 +382,7 @@ extern "C" void unmap_mapping_range(struct vm_object *mapping, loff_t begin, lof
 {
     struct vm_area_struct *vma;
     size_t begin_pgoff = begin >> PAGE_SHIFT;
-    size_t hole_len = begin + cul::align_up2(len, PAGE_SIZE);
+    size_t hole_len = cul::align_up2(len, PAGE_SIZE);
     size_t end_pgoff = begin_pgoff + (hole_len >> PAGE_SHIFT) - 1;
 
     WARN_ON(!even_cows);
@@ -386,7 +391,6 @@ extern "C" void unmap_mapping_range(struct vm_object *mapping, loff_t begin, lof
     for_intervals_in_range(&mapping->mappings, vma, struct vm_area_struct, vm_objhead, begin_pgoff,
                            end_pgoff)
     {
-        vm_obj_assert_interval_tree(begin_pgoff, vma);
         unmap_vma_file_range(vma, begin_pgoff, end_pgoff);
     }
     spin_unlock(&mapping->mapping_lock);
