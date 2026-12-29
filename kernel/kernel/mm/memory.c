@@ -1518,11 +1518,6 @@ int do_wp_page(struct vm_pf_context *context)
     old_folio = page_folio(oldp);
     was_zeropage =
         (oldp == vm_get_zero_page() || (__huge_zero_folio && old_folio == __huge_zero_folio));
-    if (folio_test_head(old_folio))
-    {
-        pr_warn("doing wp on large folio (refs %u, mapcount %u)\n", old_folio->ref,
-                folio_mapcount(old_folio));
-    }
     if (!was_zeropage && wp_may_reuse_old(old_folio))
         return do_reuse_wp(context, oldp, ptep, lock);
 
