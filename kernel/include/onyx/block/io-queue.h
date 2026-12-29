@@ -14,6 +14,11 @@
 #include <onyx/list.h>
 #include <onyx/spinlock.h>
 
+#include <linux/workqueue.h>
+/* Rah, all praise hacks */
+#undef clamp
+#undef xchg
+
 struct bio_req;
 
 #define IO_QUEUE_PENDING_SOFTIRQ (1 << 0)
@@ -37,6 +42,7 @@ protected:
     spinlock lock_;
     unsigned int flags_{0};
     struct list_head req_list_;
+    struct delayed_work queue_restart;
 
     /**
      * @brief Submits IO to a device
@@ -70,10 +76,13 @@ protected:
 public:
     list_head_cpp<io_queue> pending_node_{this};
 
+    static void io_queue_do_restart(struct work_struct *work);
+
     io_queue(unsigned int nr_entries) : nr_entries_{nr_entries}, pending_node_{this}
     {
         INIT_LIST_HEAD(&req_list_);
         spinlock_init(&lock_);
+        INIT_DELAYED_WORK(&queue_restart, io_queue_do_restart);
     }
 
     /**
@@ -82,6 +91,18 @@ public:
      * @param req Request
      */
     void complete_request(struct request *req);
+
+    /**
+     * @brief Completes an IO request
+     * The caller must not hold the queue lock.
+     *
+     * @param req Request
+     */
+    void complete_request_unlocked(struct request *req)
+    {
+        scoped_lock<spinlock, true> g{lock_};
+        complete_request(req);
+    }
 
     /**
      * @brief Submits a request
