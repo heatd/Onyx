@@ -23,7 +23,6 @@ static inline void folio_batch_init(struct folio_batch *batch)
 
 static inline unsigned int folio_batch_add(struct folio_batch *batch, struct folio *folio)
 {
-    folio_get(folio);
     batch->batch[batch->nr++] = folio;
     return 31 - batch->nr;
 }
