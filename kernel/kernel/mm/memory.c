@@ -482,7 +482,6 @@ static bool tlbi_add_defer_free(struct tlbi_tracker *tlbi, struct page *page)
 
 static void tlbi_remove_page(struct tlbi_tracker *tlbi, unsigned long addr, struct page *page)
 {
-retry:
     if (!tlbi->active)
     {
         tlbi->start = addr;
@@ -515,7 +514,9 @@ out:
             /* TODO: This is iffy. */
             if (!tlbi_add_defer_free(tlbi, page))
                 panic("Crap");
-            goto retry;
+            tlbi->start = addr;
+            tlbi->end = addr + PAGE_SIZE;
+            tlbi->active = true;
         }
     }
 }
