@@ -73,6 +73,7 @@ void folio_add_lru(struct folio *folio)
 
     local_lock(&lru_batches.lock);
     batches = get_per_cpu_ptr(lru_batches);
+    folio_get(folio);
     if (!folio_batch_add(&batches->lru_add, folio))
         folio_batch_add_lru(&batches->lru_add);
     local_unlock(&lru_batches.lock);
@@ -172,6 +173,7 @@ static void folio_activate(struct folio *folio)
 
     local_lock(&lru_batches.lock);
     batches = get_per_cpu_ptr(lru_batches);
+    folio_get(folio);
     if (!folio_batch_add(&batches->activate, folio))
         folio_batch_activate_lru(&batches->activate);
     local_unlock(&lru_batches.lock);
@@ -267,6 +269,7 @@ void page_lru_demote_reclaim(struct folio *folio)
 
     local_lock(&lru_batches.lock);
     batches = get_per_cpu_ptr(lru_batches);
+    folio_get(folio);
     if (!folio_batch_add(&batches->deactivate, folio))
         folio_batch_deactivate_lru(&batches->deactivate);
     local_unlock(&lru_batches.lock);
