@@ -1644,22 +1644,28 @@ bool vm_do_split_thps(struct mm_address_space *mm, struct vm_area_struct *vma, u
     pud_t *pud;
     pmd_t *pmd;
 
-    pgd = pgd_offset(mm, addr);
-
-    p4d = p4d_get_or_alloc(pgd, addr, mm);
-    if (unlikely(!p4d))
+    /* At a PMD boundary? then we shouldn't break this up. */
+    if (!(addr & (PMD_SIZE - 1)))
         return true;
 
-    pud = pud_get_or_alloc(p4d, addr, mm);
-    if (unlikely(!pud))
+    pgd = pgd_offset(mm, addr);
+    if (pgd_none(*pgd))
+        return true;
+
+    p4d = p4d_offset(pgd, addr);
+    if (p4d_none(*p4d))
+        return true;
+
+    pud = pud_offset(p4d, addr);
+    if (pud_none(*pud))
         return true;
 
     /* Not supported yet */
     if (WARN_ON(pud_huge(*pud)))
         return false;
 
-    pmd = pmd_get_or_alloc(pud, addr, mm);
-    if (unlikely(!pmd) || !pmd_huge(*pmd))
+    pmd = pmd_offset(pud, addr);
+    if (pmd_none(*pmd) || !pmd_huge(*pmd))
         return true;
-    return split_huge_pmd(pmd, vma, addr) != NULL;
+    return !IS_ERR(split_huge_pmd(pmd, vma, addr));
 }
