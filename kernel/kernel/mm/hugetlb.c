@@ -130,6 +130,7 @@ struct file *hugetlb_new_file(size_t size)
     struct hugetlb_inode *ino = hugetlb_new_inode(size);
     if (!ino)
         goto err1;
+    sb_add_orphan(&ino->inode);
 
     struct file *filp = inode_to_file(&ino->inode);
     if (!filp)
