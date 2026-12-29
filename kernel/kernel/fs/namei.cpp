@@ -884,7 +884,7 @@ expected<file *, int> vfs_open(int dirfd, const char *name, unsigned int open_fl
     if (!new_file)
     {
         path_put(&p);
-        return nullptr;
+        return unexpected<int>{-ENOMEM};
     }
 
     inode_ref(p.dentry->d_inode);
