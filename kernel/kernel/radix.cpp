@@ -410,6 +410,10 @@ radix_tree::cursor radix_tree::cursor::from_range_on_marks(radix_tree *tree, uns
     c.current_location = start;
     c.mark = mark;
 
+    /* Empty range, nothing to go through */
+    if (start > end)
+        return c;
+
     unsigned int indices[rt_max_order];
 
     for (unsigned int i = 0; i < rt_max_order; i++)
