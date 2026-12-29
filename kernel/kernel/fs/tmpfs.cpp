@@ -180,7 +180,7 @@ static int tmpfs_rename(struct dentry *src_parent, struct dentry *src, struct de
 ssize_t tmpfs_readpage(struct page *page, size_t offset, struct inode *ino)
 {
     memset(PAGE_TO_VIRT(page), 0, PAGE_SIZE);
-    page->flags |= PAGE_FLAG_UPTODATE;
+    page_set_uptodate(page);
     inc_page_stat(page, NR_SHARED);
     return PAGE_SIZE;
 }
@@ -243,10 +243,10 @@ int tmpfs_prepare_write(inode *ino, struct page *page, size_t page_off, size_t o
 {
     // If PAGE_FLAG_FILESYSTEM1 is not set, we have not seen this page. Add to blocks and make sure
     // we dont count this in ino->i_blocks again.
-    if (!(page->flags & PAGE_FLAG_FILESYSTEM1))
+    if (!page_test_filesystem1(page))
     {
         ino->i_blocks += PAGE_SIZE / 512;
-        page->flags |= PAGE_FLAG_FILESYSTEM1;
+        page_set_filesystem1(page);
 
         ((tmpfs_superblock *) ino->i_sb)->nblocks++;
         // TODO: Decrement this when truncating/killing inodes
