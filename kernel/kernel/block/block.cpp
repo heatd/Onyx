@@ -293,7 +293,7 @@ static int __block_write_end(struct file *file, struct vm_object *vm_obj, off_t 
 
     for (struct block_buf *buf = (struct block_buf *) page->priv; buf; buf = buf->next)
     {
-        if (buf->page_off <= page_off && buf->page_off + buf->block_size >= offset + written)
+        if (buf->page_off >= page_off && buf->page_off + buf->block_size <= page_off + written)
         {
             /* Fully contained in the write, mark uptodate */
             bb_test_and_set(buf, BLOCKBUF_FLAG_UPTODATE);
