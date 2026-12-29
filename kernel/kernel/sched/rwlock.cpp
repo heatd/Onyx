@@ -317,6 +317,7 @@ __noinline int __rw_lock_read_slow(rwlock *lock, int state)
         spin_unlock(&lock->llock);
     }
 
+    set_current_state(THREAD_RUNNABLE);
     return ret;
 }
 
