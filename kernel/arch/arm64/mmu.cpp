@@ -43,15 +43,21 @@ static const unsigned int arm64_max_paging_levels = 5;
 #define PML_EXTRACT_PERMS(n) ((n) & ARM64_MMU_PERM_MASK)
 // clang-format on
 
+/* [43:0]*/
+#define TLBI_ADDR_MASK 0xfffffffffff
+
+#define TLBI_ADDR(addr) (((addr) >> PAGE_SHIFT) & TLBI_ADDR_MASK)
+#define TLBI_ASID(asid) (((u64) (asid)) << 48)
+
 static inline void __flush_tlb_page_el1(unsigned long addr)
 {
-    __asm__ __volatile__("tlbi vaae1is, %0" ::"r"(addr >> PAGE_SHIFT));
+    __asm__ __volatile__("tlbi vaae1is, %0" ::"r"(TLBI_ADDR(addr)));
 }
 
 static inline void __flush_tlb_page_mm(unsigned long addr, struct mm_address_space *mm)
 {
     u16 asid = arm64_mm_get_asid(&mm->arch_mmu);
-    __asm__ __volatile__("tlbi vae1is, %0" ::"r"((((u64) asid) << 48) | (addr >> PAGE_SHIFT)));
+    __asm__ __volatile__("tlbi vae1is, %0" ::"r"(TLBI_ASID(asid) | TLBI_ADDR(addr)));
 }
 
 static inline void flush_tlb_page_mm(unsigned long addr, struct mm_address_space *mm)
@@ -76,7 +82,7 @@ void flush_tlb_page(struct vm_area_struct *vma, unsigned long addr)
 void flush_tlb_asid(u16 asid)
 {
     dsb(ishst);
-    __asm__ __volatile__("tlbi aside1is, %0" ::"r"(((u64) asid) << 48));
+    __asm__ __volatile__("tlbi aside1is, %0" ::"r"(TLBI_ASID(asid)));
     dsb(ish);
 }
 
