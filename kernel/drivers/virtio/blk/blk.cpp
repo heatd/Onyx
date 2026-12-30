@@ -21,6 +21,7 @@ static blk_features supported_features[] = {
     blk_features::size_max, blk_features::seg_max,      blk_features::geometry,
     blk_features::ro,       blk_features::blk_size,     blk_features::topology,
     blk_features::discard,  blk_features::write_zeroes, blk_features::mq,
+    blk_features::flush,
 };
 
 static uint32_t bio_req_to_virtio_blk_type(uint8_t op)
