@@ -198,13 +198,29 @@ static int kernfs_ftruncate(size_t length, struct file *filp)
     return 0;
 }
 
+static struct inode *kernfs_mkdir(struct dentry *dentry, mode_t mode, struct dentry *dir)
+{
+    struct kernfs_inode *parent = KERNFS_INODE(dir->d_inode);
+    struct kernfs_base *base = kernfs_base(parent);
+
+    if (base->root->ops->mkdir)
+    {
+        struct inode *ino;
+        rw_lock_write(&base->lock);
+        ino = base->root->ops->mkdir(parent->node, dentry->d_name, mode);
+        rw_unlock_write(&base->lock);
+        return ino;
+    }
+    return ERR_PTR(EPERM);
+}
+
 static const struct inode_operations kernfs_ino_ops = {
     .open = kernfs_open,
     .stat = kernfs_stat,
     .readlink = kernfs_readlink,
     .ftruncate = kernfs_ftruncate,
     .creat = libfs_no_creat,
-    .mkdir = libfs_no_mkdir,
+    .mkdir = kernfs_mkdir,
     .link = libfs_no_link,
     .symlink = libfs_no_symlink,
     .mknod = libfs_no_mknod,
