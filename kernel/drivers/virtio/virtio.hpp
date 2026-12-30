@@ -276,7 +276,7 @@ private:
     /* Note: this has been calculated from queue_mult * queue_notify_off */
     unsigned long eff_queue_notify_off;
     /* The driver keeps track of the last used_idx in order to track progress for used buffers */
-    unsigned int last_seen_used_idx;
+    u16 last_seen_used_idx;
 
     void free_chain(uint32_t id);
 
