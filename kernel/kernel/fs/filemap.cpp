@@ -755,8 +755,9 @@ static int filemap_mkwrite_shared(struct vm_pf_context *ctx,
                                   struct page *page) NO_THREAD_SAFETY_ANALYSIS
 {
     struct vm_area_struct *vma = ctx->entry;
+    struct inode *ino = vma->vm_file->f_mapping->ino;
     ctx->page = page;
-    return vm_prepare_write(vma->vm_file->f_ino, page);
+    return vm_prepare_write(ino, page);
 }
 
 static int filemap_fault(struct vm_pf_context *ctx) NO_THREAD_SAFETY_ANALYSIS

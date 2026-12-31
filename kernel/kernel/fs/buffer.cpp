@@ -590,8 +590,8 @@ out_err:
     return st;
 }
 
-static int block_prepare_write(struct inode *ino, struct page *page, size_t page_off, size_t offset,
-                               size_t len)
+int block_prepare_write(struct inode *ino, struct page *page, size_t page_off, size_t offset,
+                        size_t len)
 {
     struct blockdev *bdev = (struct blockdev *) ino->i_helper;
     auto bdev_size = bdev->nr_sectors * bdev->sector_size;
