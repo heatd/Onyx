@@ -149,9 +149,8 @@ out_err:
 
 static struct io_queue *vdev_pick_queue(struct blockdev *bdev)
 {
-    return reinterpret_cast<virtio::blk_vdev *>(bdev->device_info)
-        ->request_queues[get_cpu_nr()]
-        .get();
+    auto vdev = reinterpret_cast<virtio::blk_vdev *>(bdev->device_info);
+    return vdev->request_queues[get_cpu_nr() % vdev->request_queues.size()].get();
 }
 
 const static struct blk_mq_ops vdev_mq_ops = {
@@ -177,7 +176,7 @@ bool blk_vdev::perform_subsystem_initialization()
 
     /* If the device supports MQ, use nr_cpus as the baseline for queues */
     if (has_feature((int) blk_features::mq))
-        nr_queues = get_nr_cpus();
+        nr_queues = min((u32) get_nr_cpus(), (u32) read<u16>((int) blk_registers::num_queues));
 
     // Create the requestq queue
     for (unsigned int i = 0; i < nr_queues; i++)
