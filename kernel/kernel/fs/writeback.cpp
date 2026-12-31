@@ -277,14 +277,20 @@ void flush_remove_inode(struct inode *ino)
     ino->i_flush_dev = nullptr;
 }
 
-void flush_do_sync()
+void sync_super(struct superblock *sb, void *priv)
 {
-    /* TODO: This sub-optimal and will need to be changed when writeback becomes async */
+    sync_filesystem(sb);
+}
+
+void flush_do_sync(void)
+{
+    for_each_super(sync_super, NULL);
+
     scoped_rwlock<rw_lock::read> g{flush::wbdev_list_lock};
     list_for_every (&flush::wbdev_list)
     {
         flush::writeback_dev *wbdev = flush::writeback_dev::from_list_head(l);
-        wbdev->sync(flush::writeback_dev::writeback_opts{WB_FLAG_SYNC, nullptr});
+        bdev_sync(wbdev->get_bdev());
     }
 }
 

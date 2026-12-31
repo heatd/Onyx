@@ -120,6 +120,11 @@ public:
     {
         return container_of(l, writeback_dev, wbdev_list_node);
     }
+
+    struct blockdev *get_bdev() const
+    {
+        return bdev;
+    }
 };
 
 }; // namespace flush
