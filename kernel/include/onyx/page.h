@@ -765,6 +765,7 @@ unsigned long global_total_pages(void);
 
 struct page_lru;
 struct page_lru *page_to_page_lru(struct page *page);
+#define folio_to_page_lru(folio) (page_to_page_lru(folio_to_page(folio)))
 
 void folio_promote_referenced(struct folio *folio);
 

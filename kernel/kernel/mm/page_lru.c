@@ -25,8 +25,6 @@ static inline int folio_to_state(struct folio *folio)
     return folio_test_anon(folio) ? LRU_ANON_OFF : 0;
 }
 
-#define folio_to_page_lru(folio) (page_to_page_lru(folio_to_page(folio)))
-
 static void folio_batch_add_lru(struct folio_batch *batch)
 {
     struct page_lru *lru = NULL, *newlru;
