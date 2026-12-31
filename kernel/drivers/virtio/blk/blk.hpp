@@ -36,6 +36,7 @@ enum class blk_registers
     topo_opt_io_size = 28,
     writeback = 32,
     unused0 = 33,
+    num_queues = 34,
     max_discard_sectors = 36,
     max_discard_seg = 40,
     discard_sector_alignment = 44,
