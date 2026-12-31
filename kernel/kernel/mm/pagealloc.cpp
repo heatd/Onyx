@@ -930,6 +930,20 @@ static void dump_oom_log(void)
         spin_unlock_irqrestore(&zone->lock, flags);
     }
 
+    for_zones_in_node((&main_node), zone)
+    {
+        unsigned long total_pages = 0;
+        pr_warn("%s", zone->name);
+        flags = spin_lock_irqsave(&zone->lock);
+        for (int i = 0; i < PAGEALLOC_NR_ORDERS; i++)
+        {
+            total_pages += zone->nr_pages[i] << i;
+            pr_cont(" %lu*%ukB", zone->nr_pages[i], PGTOKB((1U << i)));
+        }
+        spin_unlock_irqrestore(&zone->lock, flags);
+        pr_cont(" = %lukB\n", PGTOKB(total_pages));
+    }
+
     pr_warn(
         "active_anon:%lukB "
         "inactive_anon:%lukB "
@@ -951,6 +965,66 @@ static void try_continue_alloc(unsigned int order, unsigned int *attempt, int pr
         (*attempt)++;
     else
         *attempt = 0;
+}
+
+struct gfp_flag
+{
+    unsigned long val;
+    const char *name;
+};
+
+#define X(macro) {.val = macro, .name = #macro}
+
+#define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
+
+static const struct gfp_flag gfp_flag_text[] = {
+    /* First off, common aliases */
+    X(GFP_KERNEL),
+    X(GFP_ATOMIC),
+    X(GFP_NOFS),
+    X(GFP_NOIO),
+    X(GFP_NOWAIT),
+    /* Now, actual flags */
+    X(__GFP_ZERO),
+    X(__GFP_COMP),
+    X(__GFP_DMA32),
+    X(__GFP_NOWAIT),
+    X(__GFP_NOWARN),
+    X(__GFP_NO_INSTRUMENT),
+    X(__GFP_FS),
+    X(__GFP_IO),
+    X(__GFP_ATOMIC),
+    X(__GFP_WAKE_PAGEDAEMON),
+    X(__GFP_DIRECT_RECLAIM),
+    /* Anything else isn't worth it, for now at least. */
+};
+
+static void print_gfp(unsigned long gfp)
+{
+    const struct gfp_flag *fl;
+    bool had_flag = false;
+    unsigned int i;
+
+    for (i = 0; i < ARRAY_SIZE(gfp_flag_text); i++)
+    {
+        fl = &gfp_flag_text[i];
+        if ((gfp & fl->val) == fl->val)
+        {
+            pr_cont("%s%s", had_flag ? "|" : " ", fl->name);
+            had_flag = true;
+            gfp &= ~fl->val;
+        }
+    }
+
+    if (gfp)
+        pr_cont("%s0x%lx", had_flag ? "|" : " ", gfp);
+}
+
+static void print_pagealloc_warn(unsigned int order, unsigned long gfp)
+{
+    pr_warn("pagealloc: failed allocation of order %u, gfp_flags", order);
+    print_gfp(gfp);
+    pr_cont(" on:\n");
 }
 
 struct page *page_node::alloc_order(unsigned int order, unsigned long flags)
@@ -1017,7 +1091,7 @@ out:
 failure:
     if (!(flags & __GFP_NOWARN))
     {
-        pr_warn("pagealloc: Failed allocation of order %u, gfp_flags %lx, on:\n", order, flags);
+        print_pagealloc_warn(order, flags);
         stack_trace();
         dump_oom_log();
     }
