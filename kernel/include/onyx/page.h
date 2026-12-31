@@ -383,7 +383,7 @@ static inline bool page_try_get(struct page *p)
         if (old == 0)
             return false;
         expected = old;
-        old = cmpxchg_relaxed(&p->ref, old, old + 1);
+        old = cmpxchg(&p->ref, old, old + 1);
     } while (old != expected);
 
     return true;
@@ -401,11 +401,12 @@ static inline unsigned long __page_unref(struct page *p)
 
 static inline bool page_ref_freeze(struct page *page, unsigned int expected)
 {
-    return cmpxchg_relaxed(&page->ref, expected, 0) == expected;
+    return cmpxchg(&page->ref, expected, 0) == expected;
 }
 
 static inline void page_ref_unfreeze(struct page *page, unsigned int refs)
 {
+    smp_wmb();
     WRITE_ONCE(page->ref, refs);
 }
 
@@ -926,6 +927,16 @@ static inline void folio_add_mapcount_many(struct folio *folio, unsigned int man
 static inline void folio_get_many(struct folio *folio, unsigned int refs)
 {
     page_ref_many(folio_to_page(folio), refs);
+}
+
+static inline __must_check bool folio_ref_freeze(struct folio *folio, unsigned int expected_refs)
+{
+    return page_ref_freeze(folio_to_page(folio), expected_refs);
+}
+
+static inline void folio_ref_unfreeze(struct folio *folio, unsigned int refs)
+{
+    page_ref_unfreeze(folio_to_page(folio), refs);
 }
 
 #define FOLIO_TO_VIRT(folio) ((void *) ((unsigned long) folio_to_phys(folio) + PHYS_BASE))
