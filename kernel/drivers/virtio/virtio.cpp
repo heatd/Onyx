@@ -163,8 +163,8 @@ void vdev::cache_features()
 
 void vdev::signal_feature(unsigned long feature)
 {
-    unsigned long dwords = feature / 32;
-    unsigned long remainder = feature % 32;
+    u32 dwords = feature / 32;
+    u32 remainder = feature % 32;
 
     pci_common_cfg().write(driver_feature_select, dwords);
     auto word = pci_common_cfg().read<uint32_t>(driver_feature);
