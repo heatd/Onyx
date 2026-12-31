@@ -709,6 +709,7 @@ static int ext2_shutdown_sb(struct superblock *sb_)
         block_buf_dirty(sb->sb_bb);
     }
 
+    block_buf_put(sb->sb_bb);
     sb->~ext2_superblock();
     return 0;
 }
