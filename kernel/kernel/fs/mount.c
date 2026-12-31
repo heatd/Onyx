@@ -451,7 +451,7 @@ err:
 }
 
 static struct mount *do_remount(const char *target, unsigned int sb_flags, unsigned long mnt_flags,
-                                const void *data)
+                                unsigned long keep_mnt, const void *data)
 {
     struct path path;
     struct mount *mnt;
@@ -475,7 +475,9 @@ static struct mount *do_remount(const char *target, unsigned int sb_flags, unsig
     sb = mnt->mnt_sb;
     rw_lock_write(&sb->s_lock);
     err = do_remount_sb(sb, sb_flags);
-    /* TODO: Re-calculate mnt_flags */
+    if (!err)
+        WRITE_ONCE(mnt->mnt_flags,
+                   (mnt->mnt_flags & (MNT_DOOMED | MNT_WRITE_HOLD | keep_mnt)) | mnt_flags);
     rw_unlock_write(&sb->s_lock);
 
 out:
@@ -574,7 +576,14 @@ int do_mount(const char *source, const char *target, const char *fstype, unsigne
     sb_flags = flags & (SB_RDONLY | SB_SILENT);
 
     if ((flags & (MS_REMOUNT | MS_BIND)) == MS_REMOUNT)
-        mnt = do_remount(target, sb_flags, mnt_flags, data);
+    {
+        unsigned long keep = 0;
+#define MS_ATIME_MASK (MS_NOATIME | MS_NODIRATIME | MS_RELATIME | MS_STRICTATIME)
+        /* Keep the old atime if no one specified a new one. */
+        if ((flags & MS_ATIME_MASK) == 0)
+            keep = MS_ATIME_MASK;
+        mnt = do_remount(target, sb_flags, mnt_flags, keep, data);
+    }
     else if ((flags & (MS_REMOUNT | MS_BIND)) == (MS_BIND))
         mnt = do_bind_mount(source, target, sb_flags, mnt_flags, data);
     else
