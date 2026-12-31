@@ -319,14 +319,20 @@ void mnt_put_write(struct mount *mnt)
     __atomic_sub_fetch(&mnt->mnt_writecount, 1, __ATOMIC_RELAXED);
 }
 
-static inline void super_lock(struct superblock *sb)
-{
-    rw_lock_write(&sb->s_lock);
-}
+static bool kill_sb(struct mount *mount, struct superblock *sb);
 
-static inline void super_unlock(struct superblock *sb)
+static void rewind_super_mnt(struct mount *mnt)
 {
-    rw_unlock_write(&sb->s_lock);
+    struct superblock *sb = mnt->mnt_sb;
+    bool sb_dead;
+
+    /* kill_sb expects the mount to hold a ref in mnt_root, which it never took. */
+    dget(mnt->mnt_root);
+    sb_dead = kill_sb(mnt, sb);
+
+    /* This superblock must not have been exposed to something that could have taken a ref (another
+     * mount). */
+    WARN_ON(!sb_dead);
 }
 
 static struct mount *do_mount_internal(const char *source, const char *target, struct fs_mount *fs,
@@ -336,6 +342,7 @@ static struct mount *do_mount_internal(const char *source, const char *target, s
     struct blockdev *bdev = NULL;
     struct dentry *root_dentry;
     struct mount *mnt;
+    bool super_registered = false;
     int ret = -ENODEV;
 
     bdev = resolve_bdev(source, fs);
@@ -352,6 +359,7 @@ static struct mount *do_mount_internal(const char *source, const char *target, s
     if (!root_dentry)
         goto out2;
 
+    dget(root_dentry);
     mnt->mnt_sb = fs_prepare_mount(root_dentry, bdev, fs, mnt_flags);
     if (IS_ERR(mnt->mnt_sb))
     {
@@ -361,9 +369,10 @@ static struct mount *do_mount_internal(const char *source, const char *target, s
     }
 
     mnt->mnt_sb->s_root = root_dentry;
-    dget(root_dentry);
     super_lock(mnt->mnt_sb);
     list_add_tail(&mnt->mnt_sb_node, &mnt->mnt_sb->s_mounts);
+    register_super(mnt->mnt_sb);
+    super_registered = true;
     super_unlock(mnt->mnt_sb);
     bdev = NULL;
     mnt->mnt_root = root_dentry;
@@ -385,6 +394,8 @@ static struct mount *do_mount_internal(const char *source, const char *target, s
 out3:
     if (root_dentry)
         dput(root_dentry);
+    if (super_registered)
+        rewind_super_mnt(mnt);
 out2:
     if (mnt)
         kfree(mnt);
@@ -655,14 +666,46 @@ static bool attempt_disconnect(struct mount *mount)
     return ok;
 }
 
+static bool kill_sb(struct mount *mount, struct superblock *sb)
+{
+    bool sb_dead;
+
+    super_lock(sb);
+    list_remove(&mount->mnt_sb_node);
+    sb_dead = super_put(sb);
+
+    /* If we were holding the last reference to the superblock, lets start sb killing procedures.
+     * Call ->umount(), then shrink the subtree. mnt_root should have a refcount of 1 at this point.
+     */
+    if (sb_dead)
+    {
+        sb->s_flags |= SB_FLAG_DEAD;
+        if (sb->s_ops->umount)
+            sb->s_ops->umount(mount);
+    }
+
+    dentry_shrink_subtree(mount->mnt_root);
+
+    /* mnt_point may not be initialized yet/anymore if the mount was detached (or never attached
+     * successfully) */
+    if (mount->mnt_point)
+        dput(mount->mnt_point);
+
+    /* Finally, put our root */
+    dput(mount->mnt_root);
+
+    super_unlock(sb);
+    /* Now shutdown the superblock */
+    if (sb_dead)
+        sb_shutdown(sb);
+    return sb_dead;
+}
+
 static int do_umount_path(struct path *path, int flags)
 {
     struct mount *mount = path->mount;
-    struct superblock *sb;
     int err = -EINVAL;
-    bool sb_dead;
 
-    sb = mount->mnt_sb;
     /* Check if the path given is actually a mountpoint */
     if (path->mount->mnt_root != path->dentry)
         goto out_put_path;
@@ -674,30 +717,7 @@ static int do_umount_path(struct path *path, int flags)
     /* Mount was disconnected. No one should hold a reference to one of this mount's dentries after
      * this. */
     path_put(path);
-
-    super_lock(sb);
-    list_remove(&mount->mnt_sb_node);
-    sb_dead = super_put(sb);
-
-    /* If we were holding the last reference to the superblock, lets start sb killing procedures.
-     * Call ->umount(), then shrink the subtree. mnt_root should have a refcount of 1 at this point.
-     */
-    if (sb_dead)
-    {
-        if (sb->s_ops->umount)
-            sb->s_ops->umount(mount);
-    }
-
-    dentry_shrink_subtree(mount->mnt_root);
-    dput(mount->mnt_point);
-
-    /* Finally, put our root */
-    dput(mount->mnt_root);
-
-    super_unlock(sb);
-    /* Now shutdown the superblock */
-    if (sb_dead)
-        sb_shutdown(sb);
+    kill_sb(mount, mount->mnt_sb);
     kfree_rcu(mount, mnt_rcu);
     return 0;
 out_put_path:

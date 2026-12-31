@@ -12,6 +12,9 @@
 #include <onyx/superblock.h>
 #include <onyx/vfs.h>
 
+DEFINE_LIST(super_list);
+struct spinlock super_list_lock = __SPIN_LOCK_UNLOCKED(super_list_lock);
+
 static int sb_scan_objects(struct shrinker *s, struct shrink_control *ctl);
 static int sb_shrink_objects(struct shrinker *s, struct shrink_control *ctl);
 
@@ -19,7 +22,7 @@ void superblock_init(struct superblock *sb, unsigned int sb_flags)
 {
     INIT_LIST_HEAD(&sb->s_inodes);
     INIT_LIST_HEAD(&sb->s_mounts);
-    sb->s_refs = REFCOUNT_INIT(1);
+    sb->s_refs = sb->s_passive_refs = REFCOUNT_INIT(1);
     spinlock_init(&sb->s_ilock);
     sb->s_flags = sb_flags;
     sb->s_remount_ro_pending = 0;
@@ -162,7 +165,9 @@ void sb_shutdown(struct superblock *sb)
     shrinker_unregister(&sb->s_shrinker);
     WARN_ON(!list_is_empty(&sb->s_inodes));
     WARN_ON(refcount_read(&sb->s_refs) != 0);
-    kfree_rcu(sb, s_rcu);
+    /* Other users might be holding the superblock itself, so we might not be able to free it just
+     * yet. */
+    super_drop(sb);
 }
 
 bool sb_check_callbacks(struct superblock *sb)
@@ -182,4 +187,60 @@ bool sb_check_callbacks(struct superblock *sb)
     }
 
     return true;
+}
+
+void register_super(struct superblock *sb)
+{
+    spin_lock(&super_list_lock);
+    list_add_tail_rcu(&sb->s_super_list, &super_list);
+    spin_unlock(&super_list_lock);
+}
+
+static void remove_super(struct superblock *sb)
+{
+    DCHECK(super_dead(sb));
+
+    spin_lock(&super_list_lock);
+    list_remove_rcu(&sb->s_super_list);
+    spin_unlock(&super_list_lock);
+}
+
+void for_each_super(void (*func)(struct superblock *sb, void *priv), void *priv)
+{
+    struct superblock *sb, *last = NULL;
+
+    spin_lock(&super_list_lock);
+    list_for_each_entry (sb, &super_list, s_super_list)
+    {
+        if (super_dead(sb))
+            continue;
+        /* Stabilize the super itself, just before dropping the list lock. Note that the super might
+         * be dying, or dead. We'll see soon. */
+        if (!super_try_hold(sb))
+            continue;
+        spin_unlock(&super_list_lock);
+
+        super_lock_shared(sb);
+
+        /* If the super is dead (we can now know, since we hold the super lock), skip doing whatever
+         * we were going to do. */
+        if (!super_dead(sb))
+            func(sb, priv);
+        super_unlock_shared(sb);
+        /* Drop the passive ref to the last super we looked at */
+        if (last)
+            super_drop(last);
+        last = sb;
+        spin_lock(&super_list_lock);
+    }
+
+    spin_unlock(&super_list_lock);
+    if (last)
+        super_drop(last);
+}
+
+void __super_drop_final(struct superblock *sb)
+{
+    remove_super(sb);
+    kfree_rcu(sb, s_rcu);
 }

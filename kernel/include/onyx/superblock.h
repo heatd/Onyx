@@ -31,11 +31,12 @@ struct superblock;
 
 #define SB_FLAG_NODIRTY   (1 << 20)
 #define SB_FLAG_IN_MEMORY (1 << 21)
+#define SB_FLAG_DEAD      (1 << 22)
 
 #define SB_RDONLY 1
 #define SB_SILENT 32768
 
-#define SB_INTERNAL_FLAGS (SB_FLAG_IN_MEMORY | SB_FLAG_NODIRTY)
+#define SB_INTERNAL_FLAGS (SB_FLAG_IN_MEMORY | SB_FLAG_NODIRTY | SB_FLAG_DEAD)
 
 struct super_ops
 {
@@ -55,6 +56,9 @@ struct superblock
     void *s_helper;
     unsigned int s_block_size;
     refcount_t s_refs;
+    /* References that _aren't_ on the super itself, but on the struct superblock only. While a
+     * passive ref is held, the superblock struct is valid. */
+    refcount_t s_passive_refs;
     const struct super_ops *s_ops;
     struct blockdev *s_bdev;
     dev_t s_devnr;
@@ -69,6 +73,7 @@ struct superblock
     struct rwlock s_lock;
 #endif
     struct list_head s_mounts;
+    struct list_head s_super_list;
     struct lru_list s_dcache_lru;
     union {
         struct shrinker s_shrinker;
@@ -111,6 +116,53 @@ static inline bool super_put(struct superblock *sb)
 {
     return refcount_dec_and_test(&sb->s_refs);
 }
+
+static inline bool super_try_hold(struct superblock *sb)
+{
+    return refcount_inc_not_zero(&sb->s_passive_refs);
+}
+
+static inline void super_hold(struct superblock *sb)
+{
+    refcount_inc(&sb->s_passive_refs);
+}
+
+void __super_drop_final(struct superblock *sb);
+
+static inline void super_drop(struct superblock *sb)
+{
+    if (refcount_dec_and_test(&sb->s_passive_refs))
+        __super_drop_final(sb);
+}
+
+static inline void super_lock(struct superblock *sb)
+{
+    rw_lock_write(&sb->s_lock);
+}
+
+static inline void super_unlock(struct superblock *sb)
+{
+    rw_unlock_write(&sb->s_lock);
+}
+
+static inline void super_lock_shared(struct superblock *sb)
+{
+    rw_lock_read(&sb->s_lock);
+}
+
+static inline void super_unlock_shared(struct superblock *sb)
+{
+    rw_unlock_read(&sb->s_lock);
+}
+
+static inline bool super_dead(struct superblock *sb)
+{
+    return READ_ONCE(sb->s_flags) & SB_FLAG_DEAD;
+}
+
+void register_super(struct superblock *sb);
+
+void for_each_super(void (*func)(struct superblock *sb, void *priv), void *priv);
 
 __END_CDECLS
 
