@@ -1005,6 +1005,7 @@ int blkdev_issue_flush(struct blockdev *bdev)
     if (!bio)
         return -ENOMEM;
     bio->flags = BIO_REQ_FLUSH_OP;
+    bio->vec[0] = {};
 
     err = bio_submit_req_wait(bdev, bio);
     bio_put(bio);

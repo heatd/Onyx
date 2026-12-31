@@ -26,6 +26,10 @@ static bio_is_valid_result bio_is_valid_internal(struct bio_req *bio, struct que
     size_t length = 0;
     enum bio_is_valid_result res = BIO_IS_VALID;
 
+    /* This is terrible. flushing kind of needs a fake 1-vec bio, for now. Skip any validation.*/
+    if ((bio->flags & BIO_REQ_OP_MASK) == BIO_REQ_FLUSH_OP)
+        return BIO_IS_VALID;
+
     if (bio->nr_vecs > qp->max_sgls_per_request)
         return BIO_IS_INVALID;
 
