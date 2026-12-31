@@ -732,7 +732,7 @@ static int ext2_reconfigure_sb(struct superblock *sb_, unsigned int sb_flags)
     else
     {
         /* Mounting read-write: check for proper rw flags */
-        if (!sb_rdonly(sb) && sb->features_ro_compat & ~EXT2_SUPPORTED_RO_COMPAT)
+        if (sb->features_ro_compat & ~EXT2_SUPPORTED_RO_COMPAT)
         {
             pr_err("ext2: couldn't mount as read-write: Unknown ro-compatible feature set %#x "
                    "required "
