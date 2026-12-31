@@ -85,6 +85,11 @@ static inline int libfs_no_unlink(const char *name, int flags, struct dentry *di
     return -EROFS;
 }
 
+static inline int noop_fsync(struct file *file, off_t start, off_t end, bool data)
+{
+    return 0;
+}
+
 struct writepages_info;
 
 off_t libfs_put_dots(struct dirent *buf, off_t off, struct dentry *dent);

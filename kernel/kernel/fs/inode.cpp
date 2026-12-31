@@ -115,39 +115,11 @@ void inode_destroy_page_caches(struct inode *inode)
         vmo_unref(inode->i_pages);
 }
 
-ssize_t inode_sync(struct inode *inode)
+int fsync_vfs(struct file *file, off_t start, off_t end, bool datasync)
 {
-    if (!inode->i_pages)
-        return 0;
-
-    unsigned int flags;
-
-    {
-        scoped_lock g{inode->i_lock};
-        flags = inode->i_flags;
-    }
-
-    if (flags & I_DATADIRTY)
-    {
-        struct writepages_info info;
-        info.start = 0;
-        info.end = ULONG_MAX;
-        info.flags = WRITEPAGES_SYNC;
-        int st = inode->i_fops->fsyncdata ? inode->i_fops->fsyncdata(inode, &info) : 0;
-        if (st < 0)
-            return st;
-    }
-
-    if (flags & I_DIRTY)
-    {
-        int st = 0;
-        if (inode->i_sb && inode->i_sb->s_ops->flush_inode)
-            st = inode->i_sb->s_ops->flush_inode(inode, true);
-        if (st < 0)
-            return st;
-    }
-
-    return 0;
+    if (!file->f_op->fsync)
+        return -EINVAL;
+    return file->f_op->fsync(file, start, end, datasync);
 }
 
 bool inode_is_cacheable(struct inode *file);
@@ -386,10 +358,7 @@ int sys_fsync(int fd)
         return -EBADF;
     }
 
-    /* TODO: Same problem as inode_sync, return errors. */
-    inode_sync(f.get_file()->f_ino);
-
-    return 0;
+    return fsync_vfs(f.get_file(), 0, ULONG_MAX, false);
 }
 
 int sys_fdatasync(int fd)
@@ -397,8 +366,7 @@ int sys_fdatasync(int fd)
     auto_file f;
     if (f.from_fd(fd) < 0)
         return -EBADF;
-    inode_sync(f.get_file()->f_ino);
-    return 0;
+    return fsync_vfs(f.get_file(), 0, ULONG_MAX, true);
 }
 
 void inode_add_hole_in_page(struct page *page, size_t page_offset, size_t end_offset) REQUIRES(page)

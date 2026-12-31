@@ -603,6 +603,7 @@ static int block_prepare_write(struct inode *ino, struct page *page, size_t page
 extern int bdev_on_open(struct file *f);
 extern void bdev_release(struct file *f);
 extern unsigned int blkdev_ioctl(int request, void *argp, struct file *f);
+extern int bdev_fsync(struct file *file, off_t start, off_t end, bool data);
 
 extern const struct file_ops buffer_ops = {
     .ioctl = blkdev_ioctl,
@@ -612,6 +613,7 @@ extern const struct file_ops buffer_ops = {
     .write_iter = filemap_write_iter,
     .fsyncdata = filemap_writepages,
     .directio = buffer_directio,
+    .fsync = bdev_fsync,
 };
 
 static int folio_create_buffers(struct folio *folio, unsigned long start_block,

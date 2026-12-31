@@ -72,6 +72,7 @@ struct file_ops
     int (*fsyncdata)(struct inode *ino, struct writepages_info *wpinfo);
     ssize_t (*directio)(struct file *file, size_t off, struct iovec_iter *iter, unsigned int flags);
     off_t (*llseek)(struct file *filp, off_t off, int whence);
+    int (*fsync)(struct file *file, off_t start, off_t end, bool data);
     struct module *owner;
     unsigned int fop_flags;
 };

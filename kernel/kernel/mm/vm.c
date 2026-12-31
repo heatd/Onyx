@@ -2884,17 +2884,6 @@ out:
     return ret;
 }
 
-static int do_sync(struct file *file, unsigned long start, unsigned long end)
-{
-    struct writepages_info wp;
-    wp.start = start >> PAGE_SHIFT;
-    wp.end = (end - 1) >> PAGE_SHIFT;
-    wp.flags = WRITEPAGES_SYNC;
-    if (file->f_op->fsyncdata)
-        return file->f_op->fsyncdata(file->f_ino, &wp);
-    return -EINVAL;
-}
-
 /**
  * @brief Retrieves a pointer to the zero page.
  *
@@ -2944,7 +2933,7 @@ int sys_msync(void *ptr, size_t length, int flags)
         {
             unsigned long start = vma->vm_offset + addr - vma->vm_start;
             unsigned long end = start + to_sync;
-            int st2 = do_sync(filp, start, end);
+            int st2 = fsync_vfs(filp, start, end - 1, true);
             if (st2 < 0)
             {
                 st = st2;

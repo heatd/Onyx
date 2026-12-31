@@ -286,6 +286,7 @@ const struct file_ops tmpfs_fops = {
     .read_iter = filemap_read_iter,
     .write_iter = filemap_write_iter,
     .fsyncdata = noop_fsyncdata,
+    .fsync = noop_fsync,
 };
 
 const struct inode_operations tmpfs_ino_ops = {
