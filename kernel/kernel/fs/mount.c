@@ -509,6 +509,7 @@ static struct mount *do_bind_mount(const char *source, const char *target, unsig
     if (err)
         return ERR_PTR(err);
 
+    err = -ENOMEM;
     mnt = kmalloc(sizeof(*mnt), GFP_KERNEL);
     if (!mnt)
         goto out;
@@ -532,9 +533,18 @@ static struct mount *do_bind_mount(const char *source, const char *target, unsig
 
     err = mnt_commit(mnt, target);
     if (err == 0)
+    {
+        /* mnt_commit() took its ref to mnt_root, so we can drop path now. */
+        path_put(&path);
         return mnt;
+    }
 out2:
+    super_lock(mnt->mnt_sb);
     list_remove(&mnt->mnt_sb_node);
+    /* Parent mount (which is still around, we hold a reference to it) is still alive, so this
+     * cannot be the last reference. */
+    WARN_ON(super_put(mnt->mnt_sb));
+    super_unlock(mnt->mnt_sb);
     kfree(mnt);
 out:
     path_put(&path);
