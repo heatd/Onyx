@@ -74,7 +74,7 @@ void folio_add_lru(struct folio *folio)
     local_lock(&lru_batches.lock);
     batches = get_per_cpu_ptr(lru_batches);
     folio_get(folio);
-    if (!folio_batch_add(&batches->lru_add, folio))
+    if (!folio_batch_add(&batches->lru_add, folio) || folio_test_head(folio))
         folio_batch_add_lru(&batches->lru_add);
     local_unlock(&lru_batches.lock);
 }
