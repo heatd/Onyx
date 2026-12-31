@@ -117,14 +117,16 @@ static void pagedaemon(void * /*arg*/)
         wait_for_event(&paged_data.paged_queue, paged_data.request_seq > paged_data.reclaim_seq);
 
         int i = 0;
-        if (!page_has_low_memory())
+        /* order > 0 allocation success isn't dependent on the watermarks. */
+        int order = __atomic_exchange_n(&paged_data.order, 0, __ATOMIC_RELAXED);
+        if (order == 0 && !page_has_low_memory())
             goto wake;
         /* Attempt to do reclaim a handful of times */
         for (i = 0; i < 4; i++)
         {
             struct reclaim_data data;
             data.attempt = paged_data.attempt + i;
-            data.failed_order = paged_data.order;
+            data.failed_order = order;
             data.gfp_flags = GFP_KERNEL;
             data.mode = RECLAIM_MODE_PAGEDAEMON;
             int st = page_do_reclaim(&data);
