@@ -2700,14 +2700,24 @@ static struct page *follow_pmd_page(struct vm_area_struct *vma, unsigned long ad
     pmd_t *pmd;
 
     pmd = pmd_offset(pud, addr);
+again:
     if (pmd_none(*pmd))
         return follow_no_pte(vma, addr, flags, entry_mask, PMD_SIZE);
     if (pmd_huge(*pmd))
     {
         spin_lock(&vma->vm_mm->page_table_lock);
-        *entry_mask = PMD_SIZE - 1;
-        return page_from_pte(pmd_addr(*pmd), pmd_present(*pmd), pmd_protnone(*pmd), pmd_write(*pmd),
-                             flags, &vma->vm_mm->page_table_lock);
+        if (pmd_huge(*pmd))
+        {
+            *entry_mask = PMD_SIZE - 1;
+            return page_from_pte(pmd_addr(*pmd) + (addr & (PMD_SIZE - 1)), pmd_present(*pmd),
+                                 pmd_protnone(*pmd), pmd_write(*pmd), flags,
+                                 &vma->vm_mm->page_table_lock);
+        }
+        else
+        {
+            spin_unlock(&vma->vm_mm->page_table_lock);
+            goto again;
+        }
     }
 
     return follow_pte_page(vma, addr, flags, entry_mask, pmd);
