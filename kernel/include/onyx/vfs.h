@@ -319,6 +319,7 @@ int set_root(struct path *path);
 
 int mknodat_path(int dirfd, const char *path, mode_t mode, dev_t dev, struct path *out);
 
+int fsync_vfs(struct file *file, off_t start, off_t end, bool datasync);
 __END_CDECLS
 
 #endif

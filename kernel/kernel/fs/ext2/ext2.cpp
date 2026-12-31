@@ -54,6 +54,7 @@ static unsigned int ext2_ioctl(int request, void *argp, struct file *file);
 int ext2_rename(struct dentry *src_parent, struct dentry *src, struct dentry *dst_dir,
                 struct dentry *dst);
 static off_t ext2_llseek(struct file *filp, off_t off, int whence);
+static int ext2_fsync(struct file *filp, off_t start, off_t end, bool data);
 
 const struct file_ops ext2_ops = {
     .ioctl = ext2_ioctl,
@@ -61,6 +62,7 @@ const struct file_ops ext2_ops = {
     .read_iter = filemap_read_iter,
     .write_iter = filemap_write_iter,
     .fsyncdata = ext2_fsyncdata,
+    .fsync = ext2_fsync,
 };
 
 const struct file_ops ext2_dir_ops = {
@@ -71,6 +73,7 @@ const struct file_ops ext2_dir_ops = {
     .write_iter = filemap_write_iter,
     .fsyncdata = ext2_fsyncdata,
     .llseek = ext2_llseek,
+    .fsync = ext2_fsync,
 };
 
 const struct inode_operations ext2_ino_ops = {
@@ -1089,6 +1092,37 @@ static int ext2_fsyncdata(struct inode *ino, struct writepages_info *wpinfo)
         block_buf_sync_assoc(ino->i_pages);
     blkdev_issue_flush(ino->i_sb->s_bdev);
     return 0;
+}
+
+static int ext2_fsync(struct file *filp, off_t start, off_t end, bool data)
+{
+    struct vm_object *pages = filp->f_mapping;
+    struct inode *ino = pages->ino;
+
+    struct writepages_info wpinfo = {
+        .start = (unsigned long) (start >> PAGE_SHIFT),
+        .end = (unsigned long) (end >> PAGE_SHIFT),
+        .flags = WRITEPAGES_SYNC,
+    };
+
+    /* Don't bother. */
+    if (sb_rdonly(ino->i_sb))
+        return 0;
+
+    /* Sync the actual pages, then writeback indirect blocks */
+    if (int st = filemap_writepages(ino, &wpinfo); st < 0)
+        return st;
+    /* Sync indirect blocks (that have been associated with the vm object) */
+    block_buf_sync_assoc(pages);
+
+    /* Ideally, we guard this with if (!data). However, currently nothing is tracking whether an
+     * inode is "dirty" for fdatasync or not. Meaning that if e.g. the file size changes, metadata
+     * around the inode that's needed for proper data sync changes, we can't know and properly flush
+     * the inode in that case as well. So just do this unconditionally. */
+    /* If any writeback is in progress, let's wait for it. */
+    inode_wait_writeback(ino);
+    ext2_flush_inode(ino, true);
+    return blkdev_issue_flush(ino->i_sb->s_bdev);
 }
 
 static int ext2_do_bmap_from_page_cache(struct file *file, unsigned int logical_block,

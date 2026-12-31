@@ -831,6 +831,13 @@ int bdev_sync(struct blockdev *bdev)
     return blkdev_issue_flush(bdev);
 }
 
+int bdev_fsync(struct file *file, off_t start, off_t end, bool data)
+{
+    struct inode *ino = file->f_mapping->ino;
+    struct blockdev *bdev = (struct blockdev *) ino->i_helper;
+    return bdev_sync(bdev);
+}
+
 /**
  * @brief Set the block device's block size
  *
