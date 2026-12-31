@@ -74,7 +74,7 @@ void blk_vdev::handle_used_buffer(const virtq_used_elem &elem, virtq *vq)
     else if (btail->status == VIRTIO_BLK_S_IOERR)
         req->r_flags |= BIO_REQ_EIO;
 
-    req->r_queue->complete_request(req);
+    req->r_queue->complete_request_unlocked(req);
 }
 
 static void vdev_map_request(struct sg_table *table, struct request *req,
