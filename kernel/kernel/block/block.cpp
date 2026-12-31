@@ -321,6 +321,9 @@ static int block_write_end(struct file *file, struct vm_object *vm_obj, off_t of
     return 0;
 }
 
+extern int block_prepare_write(struct inode *ino, struct page *page, size_t page_off, size_t offset,
+                               size_t len);
+
 static const struct vm_object_ops block_vm_obj_ops = {
     .free_page = buffer_free_page,
     .writepage = buffer_writepage,
@@ -329,6 +332,7 @@ static const struct vm_object_ops block_vm_obj_ops = {
     .writepages = filemap_writepages,
     .readpages = buffer_readpages,
     .readpage = bbuffer_readpage,
+    .prepare_write = block_prepare_write,
     .release_folio = buffer_release_folio,
 };
 
