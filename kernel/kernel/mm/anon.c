@@ -66,7 +66,7 @@ static int huge_anon_pmd_write(struct vm_pf_context *ctx)
     folio_set_anon(folio);
     inc_folio_stat(folio, NR_ANON);
     folio->owner = (struct vm_object *) anon;
-    folio->pageoff = ctx->vpage;
+    folio->pageoff = ctx->vpage & -PMD_SIZE;
     folio_add_lru(folio);
     folio_set_dirty(folio);
 
@@ -143,7 +143,7 @@ static int vm_anon_huge_pmd_fault(struct vm_pf_context *ctx)
         folio_set_anon(folio);
         inc_folio_stat(folio, NR_ANON);
         folio->owner = (struct vm_object *) anon;
-        folio->pageoff = ctx->vpage;
+        folio->pageoff = ctx->vpage & -PMD_SIZE;
         folio_add_lru(folio);
         folio_set_dirty(folio);
     }
