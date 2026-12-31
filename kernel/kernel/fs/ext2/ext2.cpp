@@ -697,9 +697,18 @@ int ext2_statfs(struct statfs *buf, superblock *sb)
 static int ext2_shutdown_sb(struct superblock *sb_)
 {
     ext2_superblock *sb = (ext2_superblock *) sb_;
+
     /* Shutdown the sb generically first, then tear down the ext2_superblock. This is required for
      * e.g sync purposes. */
     sb_generic_shutdown(sb);
+
+    /* Restore the on-disk superblock's s_state */
+    if (!sb_rdonly(sb))
+    {
+        sb->sb->s_state = sb->sb_state;
+        block_buf_dirty(sb->sb_bb);
+    }
+
     sb->~ext2_superblock();
     return 0;
 }
@@ -905,6 +914,7 @@ struct superblock *ext2_mount_partition(struct vfs_mount_info *info)
         if (sb->sb_state != EXT2_ERROR_FS)
             sb->sb->s_state = 0;
         block_buf_dirty(sb->sb_bb);
+        block_buf_sync(sb->sb_bb);
     }
 
     root_inode->i_fops = &ext2_dir_ops;
@@ -1049,7 +1059,7 @@ void ext2_superblock::error(const char *str) const
 
     if (!sb_rdonly((struct superblock *) this))
     {
-        sb->s_state = EXT2_ERROR_FS;
+        sb_state = sb->s_state = EXT2_ERROR_FS;
         block_buf_dirty(sb_bb);
         block_buf_sync(sb_bb);
     }
