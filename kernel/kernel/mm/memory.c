@@ -1568,6 +1568,91 @@ out:
     return 0;
 }
 
+static bool folio_split_pmd(struct folio *folio)
+{
+    unsigned int expected_refs;
+    struct page *head, *page;
+    struct folio *new_folio;
+    bool success = false;
+    unsigned int nr_pages;
+    struct page_lru *lru;
+
+    /* For single mapcount, anon folios, we can do something better: just split the folio into
+     * individual order-0 folios. This gets around most of the cursed on the current setup, and
+     * allows e.g. zapping to reclaim these pages. */
+
+    nr_pages = folio_nr_pages(folio);
+    WARN_ON(nr_pages != (PMD_SIZE >> PAGE_SHIFT));
+
+    /* We don't expect file folios, or anything else, so don't bother even looking at those. */
+    if (!folio_test_anon(folio))
+        return false;
+
+    /* This isn't brilliant either, but we have the PMD lock... */
+    if (!folio_try_lock(folio))
+        return false;
+
+    /* We can only do this if it's not mapped by anyone else. Otherwise, e.g. with a PMD entry
+     * pointing at several folios, that would be horrifically complex. */
+    if (folio_mapcount(folio) != 1)
+        goto out_unlock;
+
+    expected_refs = 1;
+    if (!folio_ref_freeze(folio, expected_refs))
+        goto out_unlock;
+
+    /* Note: the page table lock should protect us from many ordering based shenanigans here. But
+     * the basic understanding is that we're exluding get_phys_pages() callers at this point.
+     * There's nothing like GUP-fast to worry about here. Since these are anonymous pages, there's
+     * also nothing to worry about in terms of other concurrent readers. This should be fine(tm).
+     *
+     * Also, ref freezing, unfreezing and try-get all imply _at least_ acquire/release ordering.
+     */
+
+    /* Since we isolated this, the folio needs to be on the LRU (and cannot be on any LRU batch) */
+    WARN_ON(!folio_test_lru(folio));
+    lru = folio_to_page_lru(folio);
+
+    /* We hold the LRU lock for simplicity's sake. LRU isolation uses try-get (so we're safe from
+     * that), but things like shuffling folios around the LRU lists do not (see
+     * shrink_active_list()). So holding the LRU lock just protects us from that. */
+    spin_lock(&lru->lock);
+
+    head = folio_to_page(folio);
+    /* Shatter the individual pages, copy the relevant folio flags, and add these to the LRU */
+    for (unsigned int i = 1; i < nr_pages; i++)
+    {
+        page = head + i;
+        /* With frozen refs */
+        WRITE_ONCE(page->ref, 0);
+        smp_wmb();
+        /* Copy all flags, except HEAD (which won't be set, these are order-0). These folios will
+         * all start out as locked. */
+        page->flags = head->flags & ~(PAGE_FLAG_HEAD);
+        page->pageoff = head->pageoff + (i << PAGE_SHIFT);
+        page->owner = head->owner;
+        /* mapcount = 1 */
+        page->mapcount = 0;
+        page->priv = head->priv;
+        new_folio = (struct folio *) (head + i);
+        list_add_tail(&new_folio->lru_node, &folio->lru_node);
+        /* Publish these folios out there, add them to the LRU and unlock */
+        WARN_ON(folio_nr_pages(new_folio) != 1);
+        folio_ref_unfreeze(new_folio, 1);
+        folio_unlock(new_folio);
+    }
+
+    folio_clear_head(folio);
+    folio_ref_unfreeze(folio, 1);
+    folio_unlock(folio);
+    spin_unlock(&lru->lock);
+
+    return true;
+out_unlock:
+    folio_unlock(folio);
+    return success;
+}
+
 pte_t *split_huge_pmd(pmd_t *pmd, struct vm_area_struct *vma, unsigned long addr)
 {
     struct mm_address_space *mm = vma->vm_mm;
@@ -1587,9 +1672,8 @@ pte_t *split_huge_pmd(pmd_t *pmd, struct vm_area_struct *vma, unsigned long addr
     if (!pmd_huge(*pmd))
     {
         /* Raced? */
-        DCHECK(!pmd_none(*pmd));
         free_page(phys_to_page((unsigned long) pte));
-        ptep = pte_offset(pmd, addr);
+        ptep = pmd_none(*pmd) ? NULL : pte_offset(pmd, addr);
         goto out_unlock;
     }
 
@@ -1609,15 +1693,16 @@ pte_t *split_huge_pmd(pmd_t *pmd, struct vm_area_struct *vma, unsigned long addr
         tmp = pte_advance_addr(tmp);
     }
 
-    if (folio)
+    /* Clear out the huge PMD entry. This is safe as long as we hold the PMD lock for all of this.
+     */
+    set_pmd(pmd, __pmd(0));
+
+    if (folio && !folio_split_pmd(folio))
     {
         /* Add NR_PTES - 1 mapcount references */
         folio_add_mapcount_many(folio, (PMD_SIZE / PTE_SIZE) - 1);
     }
 
-    /* Clear out the huge PMD entry. This is safe as long as we hold the PMD lock for all of this.
-     */
-    set_pmd(pmd, __pmd(0));
     /* and invalidate TLBs. */
     mmu_invalidate_range(addr & -PMD_SIZE, 1, mm);
     smp_wmb();
