@@ -22,7 +22,7 @@
 #include <onyx/vfs.h>
 
 static struct list_head shrinker_list = LIST_HEAD_INIT(shrinker_list);
-static struct rwlock shrinker_list_lock;
+static DEFINE_RWLOCK(shrinker_list_lock);
 
 void shrinker_register(struct shrinker *shr)
 {
