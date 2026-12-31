@@ -2924,22 +2924,16 @@ int sys_msync(void *ptr, size_t length, int flags)
 
     struct vm_area_struct *vma = vm_search(as, (void *) addr, length);
 
-    if (vma)
-    {
-        /* Check if start <= addr */
-        if (vma->vm_start > addr)
-            goto enomem;
-        /* The first vma may have a gap wrt the addr, so readjust it */
-        addr = vma->vm_start;
-    }
-    else
+    /* Check if start <= addr */
+    if (!vma || vma->vm_start > addr)
         goto enomem;
 
     VMA_ITERATOR(vmi, as, addr, limit);
     mas_for_each(&vmi.mas, vma, vmi.end)
     {
-        /* We must watch out for gaps in the address space and -ENOMEM there */
-        if (vma->vm_start != addr)
+        /* We must watch out for gaps in the address space and -ENOMEM there. Note that addr may be
+         * in the middle of the first vma. */
+        if (vma->vm_start > addr)
             break;
         if (vma->vm_start > limit || vma->vm_end < addr)
             break;
