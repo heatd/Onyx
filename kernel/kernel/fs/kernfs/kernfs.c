@@ -198,17 +198,48 @@ static int kernfs_ftruncate(size_t length, struct file *filp)
     return 0;
 }
 
+static struct inode *kernfs_mkdir(struct dentry *dentry, mode_t mode, struct dentry *dir)
+{
+    struct kernfs_inode *parent = KERNFS_INODE(dir->d_inode);
+    struct kernfs_base *base = kernfs_base(parent);
+
+    if (base->root->ops->mkdir)
+    {
+        struct inode *ino;
+        rw_lock_write(&base->lock);
+        ino = base->root->ops->mkdir(parent->node, dentry->d_name, mode);
+        rw_unlock_write(&base->lock);
+        return ino;
+    }
+    return ERR_PTR(EPERM);
+}
+
+static int kernfs_unlink(const char *name, int flags, struct dentry *dir)
+{
+    struct kernfs_inode *parent = KERNFS_INODE(dir->d_inode);
+    struct kernfs_base *base = kernfs_base(parent);
+
+    if (base->root->ops->unlink) {
+        int result;
+        rw_lock_write(&base->lock);
+        result = base->root->ops->unlink(parent->node, name, flags);
+        rw_unlock_write(&base->lock);
+        return result;
+    }
+    return -EROFS;
+}
+
 static const struct inode_operations kernfs_ino_ops = {
     .open = kernfs_open,
     .stat = kernfs_stat,
     .readlink = kernfs_readlink,
     .ftruncate = kernfs_ftruncate,
     .creat = libfs_no_creat,
-    .mkdir = libfs_no_mkdir,
+    .mkdir = kernfs_mkdir,
     .link = libfs_no_link,
     .symlink = libfs_no_symlink,
     .mknod = libfs_no_mknod,
-    .unlink = libfs_no_unlink,
+    .unlink = kernfs_unlink,
 };
 
 static int kernfs_on_open(struct file *filp)
@@ -304,6 +335,17 @@ static off_t kernfs_llseek(struct file *filp, off_t off, int whence)
     return generic_file_llseek(filp, off, whence);
 }
 
+static short kernfs_poll(void *poll_file, short events, struct file *node)
+{
+    struct kernfs_inode *inode = KERNFS_INODE(node->f_ino);
+    struct kernfs_base *base = kernfs_base(inode);
+
+    if (base->root->ops->poll)
+        return base->root->ops->poll(poll_file, events, node);
+    else
+        return -ENOSYS;
+}
+
 static const struct file_ops kernfs_file_ops = {
     .on_open = kernfs_on_open,
     .read_iter = kernfs_read_iter,
@@ -311,6 +353,7 @@ static const struct file_ops kernfs_file_ops = {
     .release = kernfs_release,
     .llseek = kernfs_llseek,
     .getdirent = kernfs_getdirent,
+    .poll = kernfs_poll,
 };
 
 struct kernfs_inode *kern_new_inode(struct kernfs_super *sb, struct kernfs_node *node)
