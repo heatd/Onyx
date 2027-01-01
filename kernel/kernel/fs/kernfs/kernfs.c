@@ -214,6 +214,21 @@ static struct inode *kernfs_mkdir(struct dentry *dentry, mode_t mode, struct den
     return ERR_PTR(EPERM);
 }
 
+static int kernfs_unlink(const char *name, int flags, struct dentry *dir)
+{
+    struct kernfs_inode *parent = KERNFS_INODE(dir->d_inode);
+    struct kernfs_base *base = kernfs_base(parent);
+
+    if (base->root->ops->unlink) {
+        int result;
+        rw_lock_write(&base->lock);
+        result = base->root->ops->unlink(parent->node, name, flags);
+        rw_unlock_write(&base->lock);
+        return result;
+    }
+    return -EROFS;
+}
+
 static const struct inode_operations kernfs_ino_ops = {
     .open = kernfs_open,
     .stat = kernfs_stat,
@@ -224,7 +239,7 @@ static const struct inode_operations kernfs_ino_ops = {
     .link = libfs_no_link,
     .symlink = libfs_no_symlink,
     .mknod = libfs_no_mknod,
-    .unlink = libfs_no_unlink,
+    .unlink = kernfs_unlink,
 };
 
 static int kernfs_on_open(struct file *filp)

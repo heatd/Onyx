@@ -25,6 +25,7 @@ struct kernfs_ops
     int (*seq_show)(struct seq_file *sf, void *v);
     ssize_t (*write)(struct kernfs_node *node, const char *buf, size_t bytes, off_t off);
     struct inode *(*mkdir)(struct kernfs_node *parent, const char *name, mode_t mode);
+    int (*unlink)(struct kernfs_node *kn, const char *name, int flags);
 };
 
 #define KERNFS_DEAD_BIAS (INT_MIN + 1)
