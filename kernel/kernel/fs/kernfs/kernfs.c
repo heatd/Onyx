@@ -335,6 +335,17 @@ static off_t kernfs_llseek(struct file *filp, off_t off, int whence)
     return generic_file_llseek(filp, off, whence);
 }
 
+static short kernfs_poll(void *poll_file, short events, struct file *node)
+{
+    struct kernfs_inode *inode = KERNFS_INODE(node->f_ino);
+    struct kernfs_base *base = kernfs_base(inode);
+
+    if (base->root->ops->poll)
+        return base->root->ops->poll(poll_file, events, node);
+    else
+        return -ENOSYS;
+}
+
 static const struct file_ops kernfs_file_ops = {
     .on_open = kernfs_on_open,
     .read_iter = kernfs_read_iter,
@@ -342,6 +353,7 @@ static const struct file_ops kernfs_file_ops = {
     .release = kernfs_release,
     .llseek = kernfs_llseek,
     .getdirent = kernfs_getdirent,
+    .poll = kernfs_poll,
 };
 
 struct kernfs_inode *kern_new_inode(struct kernfs_super *sb, struct kernfs_node *node)
