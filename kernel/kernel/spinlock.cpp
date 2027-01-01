@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016 - 2026 Pedro Falcato
+ * Copyright (c) 2016 - 2027 Pedro Falcato
  * This file is part of Onyx, and is released under the terms of the GPLv2 License
  * check LICENSE at the root directory for more information
  *
@@ -13,6 +13,10 @@
 #include <onyx/scheduler.h>
 #include <onyx/spinlock.h>
 #include <onyx/task_switching.h>
+
+#if __has_include(<platform/spinlock.h>)
+#include <platform/spinlock.h>
+#endif
 
 #include <linux/lockdep.h>
 
@@ -38,6 +42,7 @@ static __always_inline bool arch_spin_lock_fast_path(arch_spinlock_t *lock,
                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
 }
 
+#ifndef arch_spin_lock_slow_path
 __noinline void arch_spin_lock_slow_path(arch_spinlock_t *lock, arch_spinlock_t what_to_insert)
 {
     arch_spinlock_t expected_val = ARCH_SPIN_LOCK_UNLOCKED;
@@ -56,6 +61,8 @@ __noinline void arch_spin_lock_slow_path(arch_spinlock_t *lock, arch_spinlock_t 
         expected_val = ARCH_SPIN_LOCK_UNLOCKED;
     }
 }
+#define arch_spin_lock_slow_path arch_spin_lock_slow_path
+#endif
 
 void arch_spin_lock(arch_spinlock_t *lock)
 {
